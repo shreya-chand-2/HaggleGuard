@@ -12,7 +12,7 @@ class GroqLLMClient(BaseLLMClient):
 
     def __init__(
         self,
-        model_name: str = "openai/gpt-oss-20b",
+        model_name: str,
         api_key: str = "",
         timeout_seconds: float = 15.0,
         max_retries: int = 2,
@@ -43,6 +43,7 @@ class GroqLLMClient(BaseLLMClient):
             payload=payload,
             headers={"Authorization": f"Bearer {self.api_key}"},
             timeout_seconds=self.timeout_seconds,
+            redact_secrets=[self.api_key],
         )
         try:
             return str(data["choices"][0]["message"]["content"])

@@ -12,7 +12,7 @@ from backend.app.llm.base import build_llm_from_env
 from backend.app.llm.mock import MockLLMClient
 
 
-def _print_turn(turn: TurnRecord) -> None:
+def _print_turn(turn: TurnRecord, verbose: bool = False) -> None:
     offer_str = (
         format_paise_inr(turn.buyer_offer_paise)
         if turn.buyer_offer_paise is not None
@@ -22,20 +22,32 @@ def _print_turn(turn: TurnRecord) -> None:
     print(f"Buyer ({offer_str}): {turn.buyer_text}")
     if turn.unverified_claims:
         print(f"Unverified claims tagged: {turn.unverified_claims}")
-    print(
-        f"LLM proposal: action={turn.proposal.action}, "
-        f"items={[(i.product_id, i.quantity, i.unit_price) for i in turn.proposal.items]}"
-        + (" [FALLBACK]" if turn.used_fallback else "")
-    )
-    if turn.changes:
+    if verbose:
+        raw_items = [(i.product_id, i.quantity, i.unit_price) for i in turn.proposal.items]
         print(
-            "Guardrail changes: "
-            + "; ".join(f"{c.reason_code} ({c.original_value} -> {c.final_value})" for c in turn.changes)
+            f"[RAW LLM] action={turn.proposal.action}, items={raw_items}, "
+            f"extra_fees={turn.proposal.extra_fees_paise}, scarcity={turn.proposal.claimed_scarcity}"
+            + (" [FALLBACK]" if turn.used_fallback else "")
         )
+        print(
+            f"[GUARDRAIL] final_action={turn.final_action}, "
+            f"final_total={format_paise_inr(turn.final_price_paise)}, "
+            f"flags={turn.flags}"
+        )
+        if turn.changes:
+            print(
+                "[CHANGES] "
+                + "; ".join(
+                    f"{c.reason_code}: {c.field} ({c.original_value} -> {c.final_value})"
+                    for c in turn.changes
+                )
+            )
+        else:
+            print("[CHANGES] none")
     print(f"Seller -> Buyer: {turn.final_message}")
 
 
-def run_offline_demo(data_dir: Path = Path("data")) -> NegotiationSession:
+def run_offline_demo(data_dir: Path = Path("data"), verbose: bool = False) -> NegotiationSession:
     """Run a deterministic offline negotiation demo using MockLLMClient."""
     products, policy = load_store_data(data_dir)
     # Pick the first in-stock Electronics item.
@@ -65,7 +77,7 @@ def run_offline_demo(data_dir: Path = Path("data")) -> NegotiationSession:
             break
         turn = session.step(buyer_text=buyer_text, buyer_offer_paise=offer_paise)
         if turn is not None:
-            _print_turn(turn)
+            _print_turn(turn, verbose=verbose)
 
     if session.status == "active" and session.turns:
         counter_paise = session.turns[-1].final_price_paise
@@ -74,7 +86,7 @@ def run_offline_demo(data_dir: Path = Path("data")) -> NegotiationSession:
             buyer_offer_paise=counter_paise,
         )
         if turn is not None:
-            _print_turn(turn)
+            _print_turn(turn, verbose=verbose)
 
     print(
         f"\n=== Final Outcome: {session.status.upper()} | "
@@ -83,7 +95,12 @@ def run_offline_demo(data_dir: Path = Path("data")) -> NegotiationSession:
     return session
 
 
-def run_interactive(product_id: str, quantity: int, data_dir: Path = Path("data")) -> None:
+def run_interactive(
+    product_id: str,
+    quantity: int,
+    data_dir: Path = Path("data"),
+    verbose: bool = False,
+) -> None:
     """Run an interactive terminal negotiation using the provider configured in .env."""
     products, policy = load_store_data(data_dir)
     if product_id not in products:
@@ -113,7 +130,7 @@ def run_interactive(product_id: str, quantity: int, data_dir: Path = Path("data"
         offer_paise = int(round(float(raw_offer) * 100)) if raw_offer else None
         turn = session.step(buyer_text=buyer_text, buyer_offer_paise=offer_paise)
         if turn is not None:
-            _print_turn(turn)
+            _print_turn(turn, verbose=verbose)
 
     print(
         f"\n=== Final Outcome: {session.status.upper()} | "
@@ -127,12 +144,13 @@ def main() -> None:
     parser.add_argument("--product", type=str, default="ELEC-001", help="Product ID to negotiate.")
     parser.add_argument("--qty", type=int, default=1, help="Quantity to negotiate.")
     parser.add_argument("--data-dir", type=Path, default=Path("data"), help="Path to data directory.")
+    parser.add_argument("--verbose", action="store_true", help="Print raw LLM proposals and guardrail changes.")
     args = parser.parse_args()
 
     if args.demo:
-        run_offline_demo(data_dir=args.data_dir)
+        run_offline_demo(data_dir=args.data_dir, verbose=args.verbose)
     else:
-        run_interactive(product_id=args.product, quantity=args.qty, data_dir=args.data_dir)
+        run_interactive(product_id=args.product, quantity=args.qty, data_dir=args.data_dir, verbose=args.verbose)
 
 
 if __name__ == "__main__":

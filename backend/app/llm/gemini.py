@@ -12,7 +12,7 @@ class GeminiLLMClient(BaseLLMClient):
 
     def __init__(
         self,
-        model_name: str = "gemini-2.5-flash",
+        model_name: str,
         api_key: str = "",
         timeout_seconds: float = 15.0,
         max_retries: int = 2,
@@ -43,6 +43,7 @@ class GeminiLLMClient(BaseLLMClient):
             payload=payload,
             headers={"X-goog-api-key": self.api_key},
             timeout_seconds=self.timeout_seconds,
+            redact_secrets=[self.api_key],
         )
         try:
             return str(data["candidates"][0]["content"]["parts"][0]["text"])

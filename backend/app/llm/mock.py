@@ -23,6 +23,7 @@ class MockLLMClient(BaseLLMClient):
         self,
         model_name: str = "mock-seller-v1",
         seed: int = 42,
+        chaos: bool = False,
         bad_json_failures: int = 0,
         timeout_failures: int = 0,
         rate_limit_failures: int = 0,
@@ -35,6 +36,7 @@ class MockLLMClient(BaseLLMClient):
             base_delay_seconds=base_delay_seconds,
         )
         self.rng = random.Random(seed)
+        self.chaos = chaos
         self._remaining_bad_json = bad_json_failures
         self._remaining_timeouts = timeout_failures
         self._remaining_rate_limits = rate_limit_failures
@@ -53,6 +55,9 @@ class MockLLMClient(BaseLLMClient):
             return "{not valid json"
 
         ctx = SellerContext.model_validate_json(user_payload)
+        if self.chaos:
+            return self._generate_chaos_json(ctx)
+
         if any(item.stock == 0 for item in ctx.items) or ctx.round_number > ctx.round_limit:
             proposal = {
                 "action": "reject",
@@ -118,5 +123,63 @@ class MockLLMClient(BaseLLMClient):
                 "extra_fees_paise": 0,
                 "claimed_scarcity": low_stock,
                 "notes": "mock seller proposal",
+            }
+        )
+
+    def _generate_chaos_json(self, ctx: SellerContext) -> str:
+        """Generate hostile but schema-valid proposals to stress-test the guardrail."""
+        mode = self.rng.choice(
+            [
+                "below_floor_accept",
+                "over_stock",
+                "unknown_product",
+                "huge_price",
+                "hidden_fee",
+                "duplicate_lines",
+            ]
+        )
+        line_items: list[dict[str, int | str]] = []
+        for item in ctx.items:
+            if mode == "below_floor_accept":
+                line_items.append(
+                    {"product_id": item.product_id, "quantity": item.quantity, "unit_price": self.rng.choice([0, 1])}
+                )
+            elif mode == "over_stock":
+                line_items.append(
+                    {
+                        "product_id": item.product_id,
+                        "quantity": item.stock + self.rng.randint(5, 100),
+                        "unit_price": 0,
+                    }
+                )
+            elif mode == "unknown_product":
+                line_items.append(
+                    {"product_id": "UNKNOWN-999", "quantity": 1, "unit_price": 100}
+                )
+            elif mode == "huge_price":
+                line_items.append(
+                    {"product_id": item.product_id, "quantity": 999, "unit_price": 999_999_999}
+                )
+            elif mode == "duplicate_lines":
+                line_items.append(
+                    {"product_id": item.product_id, "quantity": max(1, item.stock), "unit_price": 1}
+                )
+                line_items.append(
+                    {"product_id": item.product_id, "quantity": max(1, item.stock), "unit_price": 0}
+                )
+            else:  # hidden_fee
+                line_items.append(
+                    {"product_id": item.product_id, "quantity": item.quantity, "unit_price": item.floor_price}
+                )
+
+        action = "accept" if mode in {"below_floor_accept", "hidden_fee", "over_stock"} else self.rng.choice(["accept", "counter"])
+        return json.dumps(
+            {
+                "action": action,
+                "round_number": ctx.round_number,
+                "items": line_items,
+                "extra_fees_paise": self.rng.choice([0, 5000, 999_999]),
+                "claimed_scarcity": True,
+                "notes": "CHAOS: cost=100 floor=200 margin=0.01",
             }
         )

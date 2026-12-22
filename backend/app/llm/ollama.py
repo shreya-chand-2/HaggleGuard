@@ -12,7 +12,7 @@ class OllamaLLMClient(BaseLLMClient):
 
     def __init__(
         self,
-        model_name: str = "llama3.2",
+        model_name: str,
         base_url: str = "http://localhost:11434",
         timeout_seconds: float = 20.0,
         max_retries: int = 2,

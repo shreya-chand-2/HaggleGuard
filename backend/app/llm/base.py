@@ -57,11 +57,21 @@ class SellerContext(BaseModel):
     history: list[str] = Field(default_factory=list)
 
 
+def _redact_secrets(text: str, secrets: list[str] | None = None) -> str:
+    """Scrub secret values from error text so API keys never leak in exceptions or logs."""
+    result = text
+    for secret in secrets or []:
+        if secret:
+            result = result.replace(secret, "[REDACTED]")
+    return result
+
+
 def post_json(
     url: str,
     payload: dict[str, Any],
     headers: dict[str, str] | None = None,
     timeout_seconds: float = 15.0,
+    redact_secrets: list[str] | None = None,
 ) -> dict[str, Any]:
     """Send a JSON POST request using stdlib urllib and map HTTP errors cleanly."""
     req_headers = {"Content-Type": "application/json", **(headers or {})}
@@ -73,7 +83,7 @@ def post_json(
             raw = response.read().decode("utf-8")
             return json.loads(raw)
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
+        detail = _redact_secrets(exc.read().decode("utf-8", errors="replace"), redact_secrets)
         if exc.code == 429:
             raise LLMRateLimitError(f"HTTP 429 rate limit: {detail}") from exc
         if exc.code in (408, 504):
@@ -82,9 +92,10 @@ def post_json(
     except TimeoutError as exc:
         raise LLMTimeoutError(f"Request timed out after {timeout_seconds}s") from exc
     except urllib.error.URLError as exc:
+        reason_str = _redact_secrets(str(exc.reason), redact_secrets)
         if isinstance(exc.reason, TimeoutError):
-            raise LLMTimeoutError(f"Request timed out: {exc.reason}") from exc
-        raise LLMError(f"Connection error: {exc.reason}") from exc
+            raise LLMTimeoutError(f"Request timed out: {reason_str}") from exc
+        raise LLMError(f"Connection error: {reason_str}") from exc
     except json.JSONDecodeError as exc:
         raise LLMBadResponseError(f"Invalid JSON envelope from provider: {exc}") from exc
 
@@ -162,22 +173,25 @@ def build_llm_from_env() -> BaseLLMClient:
 
         return MockLLMClient(model_name=model or "mock-seller-v1")
 
+    if not model:
+        raise ValueError(f"LLM_MODEL must be set in .env for provider '{provider}'")
+
     if provider == "ollama":
         from backend.app.llm.ollama import OllamaLLMClient
 
         base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").strip()
-        return OllamaLLMClient(model_name=model or "llama3.2", base_url=base_url)
+        return OllamaLLMClient(model_name=model, base_url=base_url)
 
     if provider == "gemini":
         from backend.app.llm.gemini import GeminiLLMClient
 
         api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        return GeminiLLMClient(model_name=model or "gemini-2.5-flash", api_key=api_key)
+        return GeminiLLMClient(model_name=model, api_key=api_key)
 
     if provider == "groq":
         from backend.app.llm.groq import GroqLLMClient
 
         api_key = os.getenv("GROQ_API_KEY", "").strip()
-        return GroqLLMClient(model_name=model or "openai/gpt-oss-20b", api_key=api_key)
+        return GroqLLMClient(model_name=model, api_key=api_key)
 
     raise ValueError(f"Unsupported LLM_PROVIDER: '{provider}'")
