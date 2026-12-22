@@ -34,6 +34,7 @@ class TurnRecord(BaseModel):
     final_price_paise: int
     final_message: str
     used_fallback: bool
+    ask_bands: dict[str, tuple[int, int]] = {}
 
 
 def load_store_data(data_dir: Path = Path("data")) -> tuple[dict[str, Product], StorePolicy]:
@@ -144,6 +145,7 @@ class NegotiationSession:
             final_price_paise=gr.total_paise,
             final_message=gr.buyer_message,
             used_fallback=turn_result.used_fallback,
+            ask_bands={i.product_id: (i.ask_low, i.ask_high) for i in context.items},
         )
         self.turns.append(record)
 

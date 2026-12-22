@@ -101,15 +101,11 @@ class MockLLMClient(BaseLLMClient):
             action = "counter"
             line_items = []
             for item in ctx.items:
-                span = max(0, item.ask_high - item.ask_low)
-                # Pick a price inside [ask_low, ask_high], biased toward ask_low.
-                offset = self.rng.randint(0, max(0, span // 4))
-                price = min(item.ask_high, item.ask_low + offset)
                 line_items.append(
                     {
                         "product_id": item.product_id,
                         "quantity": min(item.quantity, item.stock),
-                        "unit_price": price,
+                        "unit_price": item.ask_low,
                     }
                 )
 

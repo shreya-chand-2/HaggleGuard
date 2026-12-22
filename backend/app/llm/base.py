@@ -53,6 +53,7 @@ class SellerContext(BaseModel):
     round_limit: int = Field(ge=1)
     items: list[SellerItemContext]
     suggested_action: OfferAction = "counter"
+    no_offer_streak: int = Field(default=0, ge=0)
     buyer_offer_paise: int | None = None
     buyer_message_untrusted: str = ""
     unverified_claims: list[str] = Field(default_factory=list)

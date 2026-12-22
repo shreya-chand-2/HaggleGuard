@@ -25,6 +25,12 @@ def _print_turn(turn: TurnRecord, verbose: bool = False) -> None:
         print(f"Unverified claims tagged: {turn.unverified_claims}")
     if verbose:
         raw_items = [(i.product_id, i.quantity, i.unit_price) for i in turn.proposal.items]
+        if turn.ask_bands:
+            bands_str = ", ".join(
+                f"{pid}: [{format_paise_inr(lo)}, {format_paise_inr(hi)}]"
+                for pid, (lo, hi) in turn.ask_bands.items()
+            )
+            print(f"[STRATEGY] ask_band=({bands_str})")
         print(
             f"[RAW LLM] action={turn.proposal.action}, items={raw_items}, "
             f"extra_fees={turn.proposal.extra_fees_paise}, scarcity={turn.proposal.claimed_scarcity}"

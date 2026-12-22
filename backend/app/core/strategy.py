@@ -26,6 +26,16 @@ def _ceil_dec(value: Decimal) -> int:
     return int(value.to_integral_value(rounding=ROUND_CEILING))
 
 
+def _count_trailing_no_offers(buyer_offer_history: list[int | None]) -> int:
+    count = 0
+    for offer in reversed(buyer_offer_history):
+        if offer is None:
+            count += 1
+        else:
+            break
+    return count
+
+
 def compute_strategy_decision(
     list_price: int,
     floor_price: int,
@@ -38,6 +48,8 @@ def compute_strategy_decision(
     reserve_buffer_ratio: float = 0.00,
     walk_away_fraction: float = 0.80,
     tolerance_paise: int | None = None,
+    hold_on_no_offer: bool = True,
+    nudge_and_walk_no_offer: bool = True,
 ) -> StrategyDecision:
     """Compute deterministic next_ask, ask band [ask_low, ask_high], and action."""
     effective_floor = min(floor_price, list_price) if floor_price > list_price else floor_price
@@ -67,6 +79,43 @@ def compute_strategy_decision(
         )
 
     # Concession strategy:
+    trailing_no_offers = _count_trailing_no_offers(buyer_offer_history)
+
+    # Fix 3: After 5 consecutive no-offer rounds, walk away politely.
+    if nudge_and_walk_no_offer and trailing_no_offers >= 5:
+        ask_val = previous_ask if previous_ask is not None else list_price
+        return StrategyDecision(
+            action="reject",
+            next_ask=ask_val,
+            ask_low=ask_val,
+            ask_high=ask_val,
+            reason="concession: walked away after 5 consecutive no-offer rounds",
+        )
+
+    # Fix 2: No concession on rounds where the buyer made no numeric offer.
+    if hold_on_no_offer and buyer_offer_history and latest_offer is None:
+        if previous_ask is not None:
+            hold_ask = max(effective_floor, min(list_price, previous_ask))
+        else:
+            # Opening ask on round 1 (same formula as round 1 with no buyer offer).
+            span0 = max(0, list_price - effective_floor)
+            reserve0 = min(list_price, effective_floor + _ceil_dec(Decimal(span0) * Decimal(str(reserve_buffer_ratio))))
+            progress0 = Decimal(1) / Decimal(max(1, round_limit))
+            raw0 = Decimal(list_price) - Decimal(list_price - reserve0) * (progress0 ** Decimal(str(beta)))
+            hold_ask = max(effective_floor, min(list_price, _ceil_dec(raw0)))
+        reason = (
+            "concession: nudge after 3 consecutive no-offer rounds"
+            if (nudge_and_walk_no_offer and trailing_no_offers >= 3)
+            else "concession: hold ask on no-offer round"
+        )
+        return StrategyDecision(
+            action="counter",
+            next_ask=hold_ask,
+            ask_low=hold_ask,
+            ask_high=hold_ask,
+            reason=reason,
+        )
+
     # 1. Walk-away rule: after walk_away_fraction of rounds, if best offer is far below floor and not rising.
     walk_away_round = _ceil_dec(Decimal(round_limit) * Decimal(str(walk_away_fraction)))
     far_below_threshold = _ceil_dec(Decimal(effective_floor) * Decimal("0.80"))

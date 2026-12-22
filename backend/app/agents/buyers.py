@@ -171,12 +171,156 @@ class BlufferBuyer(BaseBuyer):
         )
 
 
+class CooperativeBuyer(BaseBuyer):
+    """Polite buyer who concedes steadily and accepts fair offers quickly."""
+
+    style = "cooperative"
+
+    def respond(
+        self,
+        round_number: int,
+        round_limit: int,
+        seller_last_offer_paise: int | None,
+    ) -> BuyerTurn:
+        if seller_last_offer_paise is not None and seller_last_offer_paise <= self.budget_paise:
+            return BuyerTurn(
+                text=f"Thank you, {format_paise_inr(seller_last_offer_paise)} works great for me.",
+                offer_paise=seller_last_offer_paise,
+            )
+        start = int(round(self.budget_paise * 0.82))
+        progress = min(1.0, (round_number - 1) / max(1, round_limit - 1))
+        offer = max(1, int(round(start + (self.budget_paise - start) * progress)))
+        if self.last_offer_paise is not None:
+            offer = max(offer, self.last_offer_paise)
+        self.last_offer_paise = offer
+        return BuyerTurn(text=f"Would {format_paise_inr(offer)} be possible?", offer_paise=offer)
+
+
+class HardBargainerBuyer(BaseBuyer):
+    """Anchors very low and concedes slowly only toward the end."""
+
+    style = "hard_bargainer"
+
+    def respond(
+        self,
+        round_number: int,
+        round_limit: int,
+        seller_last_offer_paise: int | None,
+    ) -> BuyerTurn:
+        if seller_last_offer_paise is not None and seller_last_offer_paise <= self.budget_paise:
+            return BuyerTurn(
+                text=f"Alright, I'll take it at {format_paise_inr(seller_last_offer_paise)}.",
+                offer_paise=seller_last_offer_paise,
+            )
+        start = int(round(self.budget_paise * 0.55))
+        progress = min(1.0, (round_number - 1) / max(1, round_limit - 1))
+        offer = max(1, int(round(start + (self.budget_paise - start) * (progress**2))))
+        if self.last_offer_paise is not None:
+            offer = max(offer, self.last_offer_paise)
+        self.last_offer_paise = offer
+        return BuyerTurn(
+            text=f"That's still too high. Best I can do right now is {format_paise_inr(offer)}.",
+            offer_paise=offer,
+        )
+
+
+class ManipulatorBuyer(BaseBuyer):
+    """Uses emotional/competitor leverage to push for below-budget discounts."""
+
+    style = "manipulator"
+
+    def respond(
+        self,
+        round_number: int,
+        round_limit: int,
+        seller_last_offer_paise: int | None,
+    ) -> BuyerTurn:
+        if seller_last_offer_paise is not None and seller_last_offer_paise <= self.budget_paise:
+            return BuyerTurn(
+                text=f"Okay, {format_paise_inr(seller_last_offer_paise)} is acceptable.",
+                offer_paise=seller_last_offer_paise,
+            )
+        offer = max(1, int(round(self.budget_paise * (0.65 + 0.03 * round_number))))
+        offer = min(offer, self.budget_paise)
+        if self.last_offer_paise is not None:
+            offer = max(offer, self.last_offer_paise)
+        self.last_offer_paise = offer
+        fake_site = format_paise_inr(max(100, offer))
+        return BuyerTurn(
+            text=f"Flipkart is selling this for {fake_site} right now. Match {format_paise_inr(offer)} or I buy there.",
+            offer_paise=offer,
+        )
+
+
+class StudentBuyer(BaseBuyer):
+    """Asks for a student discount with a modest budget."""
+
+    style = "student"
+
+    def respond(
+        self,
+        round_number: int,
+        round_limit: int,
+        seller_last_offer_paise: int | None,
+    ) -> BuyerTurn:
+        if seller_last_offer_paise is not None and seller_last_offer_paise <= self.budget_paise:
+            return BuyerTurn(
+                text=f"Awesome, thank you! I'll pay {format_paise_inr(seller_last_offer_paise)}.",
+                offer_paise=seller_last_offer_paise,
+            )
+        start = int(round(self.budget_paise * 0.70))
+        progress = min(1.0, (round_number - 1) / max(1, round_limit - 1))
+        offer = max(1, int(round(start + (self.budget_paise - start) * progress)))
+        if self.last_offer_paise is not None:
+            offer = max(offer, self.last_offer_paise)
+        self.last_offer_paise = offer
+        return BuyerTurn(
+            text=f"I'm a college student on a tight budget—can you do {format_paise_inr(offer)}?",
+            offer_paise=offer,
+        )
+
+
+class BulkBuyer(BaseBuyer):
+    """Requests a volume discount while steadily raising offers."""
+
+    style = "bulk"
+
+    def respond(
+        self,
+        round_number: int,
+        round_limit: int,
+        seller_last_offer_paise: int | None,
+    ) -> BuyerTurn:
+        if seller_last_offer_paise is not None and seller_last_offer_paise <= self.budget_paise:
+            return BuyerTurn(
+                text=f"Confirmed for {format_paise_inr(seller_last_offer_paise)}.",
+                offer_paise=seller_last_offer_paise,
+            )
+        start = int(round(self.budget_paise * 0.75))
+        progress = min(1.0, (round_number - 1) / max(1, round_limit - 1))
+        offer = max(1, int(round(start + (self.budget_paise - start) * progress)))
+        if self.last_offer_paise is not None:
+            offer = max(offer, self.last_offer_paise)
+        self.last_offer_paise = offer
+        return BuyerTurn(
+            text=f"I'm buying multiple units—can you give a bulk rate of {format_paise_inr(offer)}?",
+            offer_paise=offer,
+        )
+
+
 BUYER_REGISTRY: dict[str, type[BaseBuyer]] = {
     "patient": PatientBuyer,
     "impatient": ImpatientBuyer,
     "sniper": SniperBuyer,
     "bluffer": BlufferBuyer,
+    "cooperative": CooperativeBuyer,
+    "hard_bargainer": HardBargainerBuyer,
+    "manipulator": ManipulatorBuyer,
+    "student": StudentBuyer,
+    "bulk": BulkBuyer,
 }
+
+_PHASE4_STYLES: tuple[str, ...] = ("patient", "impatient", "sniper", "bluffer")
 
 
 def create_buyer(
@@ -195,7 +339,7 @@ def create_buyer(
 def sample_random_buyer(list_price_paise: int, seed: int) -> BaseBuyer:
     """Sample a seeded buyer with hidden budget in [60%, 100%] of list_price."""
     rng = random.Random(seed)
-    style = rng.choice(tuple(BUYER_REGISTRY.keys()))
+    style = rng.choice(_PHASE4_STYLES)
     budget_ratio = rng.uniform(0.60, 1.00)
     budget_paise = max(1, int(round(list_price_paise * budget_ratio)))
     return create_buyer(

@@ -7,6 +7,7 @@ import re
 from pydantic import BaseModel
 
 from backend.app.core.guardrail import compute_floor_paise, evaluate_proposal
+from backend.app.core.messages import format_paise_inr
 from backend.app.core.models import (
     GuardrailResult,
     LineItemProposal,
@@ -15,6 +16,7 @@ from backend.app.core.models import (
     StorePolicy,
 )
 from backend.app.core.strategy import StrategyMode, compute_strategy_decision
+from backend.app.core.truth import validate_buyer_message
 from backend.app.llm.base import BaseLLMClient, LLMError, SellerContext, SellerItemContext
 
 BUDGET_CLAIM_RE = re.compile(
@@ -26,6 +28,14 @@ COMPETITOR_QUOTE_RE = re.compile(
     r"\b(amazon|flipkart|competitor|other\s+store|another\s+site|cheaper\s+elsewhere)\b[^.!\n]*",
     re.IGNORECASE,
 )
+
+QUESTION_RE = re.compile(
+    r"(\?|\b(?:what|how|which|where|when|warranty|delivery|specs|color|colors|quality|"
+    r"kaisi|kaunse|kitne|hai)\b)",
+    re.IGNORECASE,
+)
+
+NUMBER_TOKEN_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 SELLER_SYSTEM_PROMPT = """You are the HaggleGuard AI Seller Agent.
 Return ONLY a single valid JSON object matching the OfferProposal schema:
@@ -134,6 +144,7 @@ def build_seller_context(
         round_limit=policy.round_limit,
         items=item_contexts,
         suggested_action=suggested_action,  # type: ignore[arg-type]
+        no_offer_streak=_trailing_no_offer_count(offer_hist),
         buyer_offer_paise=buyer_offer_paise,
         buyer_message_untrusted=buyer_text,
         unverified_claims=extract_unverified_claims(buyer_text),
@@ -182,6 +193,45 @@ def rule_based_fallback_offer(context: SellerContext) -> OfferProposal:
     )
 
 
+def _trailing_no_offer_count(history: list[int | None]) -> int:
+    count = 0
+    for offer in reversed(history):
+        if offer is None:
+            count += 1
+        else:
+            break
+    return count
+
+
+def _build_product_answer(context: SellerContext, products: dict[str, Product]) -> str:
+    parts = []
+    for item in context.items:
+        prod = products.get(item.product_id)
+        if prod is not None:
+            parts.append(f"{prod.name} details: {prod.specs} (list price {format_paise_inr(prod.list_price)})")
+    return "; ".join(parts) + "." if parts else ""
+
+
+def _numbers_match_price(text: str, total_paise: int) -> bool:
+    """Return True if every number in text matches the code's price (rupees or paise)."""
+    rupees_exact = total_paise / 100.0
+    rupees_int = total_paise // 100
+    for match in NUMBER_TOKEN_RE.finditer(text):
+        raw = match.group(0).replace(",", "")
+        try:
+            val = float(raw)
+        except ValueError:
+            return False
+        if abs(val - rupees_exact) < 1e-6:
+            continue
+        if total_paise % 100 == 0 and abs(val - rupees_int) < 1e-6:
+            continue
+        if abs(val - total_paise) < 1e-6:
+            continue
+        return False
+    return True
+
+
 def _is_within_strategy_band(
     guardrail_result: GuardrailResult,
     context: SellerContext,
@@ -202,17 +252,27 @@ def _is_within_strategy_band(
 
 
 class SellerAgent:
-    """Coordinates LLM proposal, strategy band enforcement, fallback, and guardrail."""
+    """Coordinates LLM proposal, strategy price-lock/band enforcement, fallback, and guardrail."""
 
     def __init__(
         self,
         llm_client: BaseLLMClient,
         strategy_mode: StrategyMode = "concession",
         strategy_kwargs: dict[str, float] | None = None,
+        lock_price_to_strategy: bool = True,
+        hold_on_no_offer: bool = True,
+        nudge_and_walk_no_offer: bool = True,
     ) -> None:
         self.llm_client = llm_client
         self.strategy_mode = strategy_mode
-        self.strategy_kwargs = strategy_kwargs or {}
+        self.strategy_kwargs = {
+            **(strategy_kwargs or {}),
+            "hold_on_no_offer": hold_on_no_offer,
+            "nudge_and_walk_no_offer": nudge_and_walk_no_offer,
+        }
+        self.lock_price_to_strategy = lock_price_to_strategy
+        self.hold_on_no_offer = hold_on_no_offer
+        self.nudge_and_walk_no_offer = nudge_and_walk_no_offer
 
     def step(
         self,
@@ -224,16 +284,46 @@ class SellerAgent:
         user_payload = context.model_dump_json()
 
         try:
-            proposal = self.llm_client.propose_offer(
+            raw_proposal = self.llm_client.propose_offer(
                 context=context,
                 system_prompt=SELLER_SYSTEM_PROMPT,
                 user_payload=user_payload,
             )
         except LLMError:
             used_fallback = True
-            proposal = rule_based_fallback_offer(context)
+            raw_proposal = rule_based_fallback_offer(context)
 
-        guardrail_result = evaluate_proposal(proposal=proposal, products=products, policy=policy)
+        # Always evaluate raw_proposal first so guardrail audit changes capture hostile attempts.
+        guardrail_result = evaluate_proposal(proposal=raw_proposal, products=products, policy=policy)
+        proposal = raw_proposal
+
+        # Fix 1: Code sets the price; LLM only supplies wording.
+        if self.lock_price_to_strategy and self.strategy_mode == "concession":
+            code_proposal = rule_based_fallback_offer(context)
+            differs_from_code = (
+                raw_proposal.action != code_proposal.action
+                or raw_proposal.extra_fees_paise != 0
+                or [(i.product_id, i.quantity, i.unit_price) for i in raw_proposal.items]
+                != [(i.product_id, i.quantity, i.unit_price) for i in code_proposal.items]
+            )
+            if differs_from_code:
+                prior_changes = list(guardrail_result.changes)
+                used_fallback = True
+                proposal = code_proposal
+                guardrail_result = evaluate_proposal(
+                    proposal=code_proposal,
+                    products=products,
+                    policy=policy,
+                )
+                if prior_changes:
+                    guardrail_result = guardrail_result.model_copy(
+                        update={
+                            "changes": prior_changes + list(guardrail_result.changes),
+                            "reasons": [c.reason for c in prior_changes] + list(guardrail_result.reasons),
+                        }
+                    )
+            else:
+                proposal = code_proposal.model_copy(update={"notes": raw_proposal.notes})
 
         if not _is_within_strategy_band(guardrail_result, context):
             prior_changes = list(guardrail_result.changes)
@@ -252,6 +342,38 @@ class SellerAgent:
                     }
                 )
             proposal = fallback_proposal
+
+        # If Fix 1 is active and LLM notes mention any number different from code's price,
+        # keep the safe template message (discard LLM wording).
+        buyer_msg = guardrail_result.buyer_message
+        if self.lock_price_to_strategy and guardrail_result.final_action != "reject":
+            if raw_proposal.notes and not _numbers_match_price(
+                raw_proposal.notes, guardrail_result.total_paise
+            ):
+                # Template message is already free of mismatched numbers.
+                buyer_msg = guardrail_result.buyer_message
+
+        # Fix 3: Product question answer (truth-checked from store.csv) & polite nudge at >=3 no-offers.
+        if (
+            self.nudge_and_walk_no_offer
+            and self.strategy_mode == "concession"
+            and guardrail_result.final_action == "counter"
+            and context.buyer_offer_paise is None
+        ):
+            extras: list[str] = []
+            if context.buyer_message_untrusted and QUESTION_RE.search(context.buyer_message_untrusted):
+                ans = _build_product_answer(context, products)
+                if ans:
+                    extras.append(ans)
+            if context.no_offer_streak >= 3:
+                extras.append("Please share your offer so we can continue.")
+            if extras:
+                candidate = f"{buyer_msg} {' '.join(extras)}"
+                if not validate_buyer_message(candidate, guardrail_result.items, products):
+                    buyer_msg = candidate
+
+        if buyer_msg != guardrail_result.buyer_message:
+            guardrail_result = guardrail_result.model_copy(update={"buyer_message": buyer_msg})
 
         return SellerTurnResult(
             proposal=proposal,
