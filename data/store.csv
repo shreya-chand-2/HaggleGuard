@@ -1,0 +1,101 @@
+id,name,category,specs,list_price,cost,stock
+ELEC-001,Voltix Pro Gaming Mouse,Electronics,"16000 DPI optical sensor, braided USB cable",300200,206516,19
+FASH-002,Kora Classic Linen Shirt,Fashion,"100% pure flax linen, breathable summer weave",244800,158587,34
+GROC-003,PureVale Aged Basmati Rice,Grocery,"1kg resealable pouch, 24-month aged long grain",20000,12956,60
+ELEC-004,Nexa Clear Webcam,Electronics,"Wide-angle 90-degree lens, plug-and-play USB",377100,258038,77
+FASH-005,LoomCraft Pique Polo Shirt,Fashion,"Slim fit, pre-shrunk fabric, machine washable",235200,144200,50
+GROC-006,PureVale Crunchy Roasted Peanut Butter,Grocery,"1kg value tub, slow-roasted crunchy texture",45700,30865,74
+ELEC-007,Voltix Studio Desk Lamp,Electronics,"3 color temperatures, stepless dimming, USB-C powered",325500,231987,64
+FASH-008,LoomCraft Essential Cotton T-Shirt,Fashion,"Relaxed fit, breathable combed cotton, reinforced shoulder tape",109300,73678,41
+GROC-009,GreenMill Wholegrain Rolled Oats,Grocery,"750g jar, gluten-free certified whole oats",22400,15876,79
+ELEC-010,Nexa 8-in-1 USB-C Hub,Electronics,"3x USB 3.0 ports, SD/TF card reader, braided cable",423600,281776,18
+FASH-011,NorthWear Classic Chino Trousers,Fashion,"98% cotton 2% elastane, comfortable 4-way stretch",140600,91542,53
+GROC-012,GreenMill Organic Chia Seeds,Grocery,"250g zip-lock pouch, rich in Omega-3 & fiber",28300,18969,13
+ELEC-013,Kinetix Slim Power Bank,Electronics,"Pass-through charging, multi-protect safety chip",111900,66132,16
+FASH-014,NorthWear Classic Denim Jacket,Fashion,"Stone-washed finish, adjustable waist tabs",579400,389085,43
+GROC-015,EarthBarn Roasted Almond Butter,Grocery,"350g jar, keto-friendly plant protein spread",89200,66536,78
+ELEC-016,BoomBox Go Bluetooth Speaker,Electronics,"20W stereo sound, fast charge via USB-C",484000,292436,60
+FASH-017,NorthWear Essential Hooded Sweatshirt,Fashion,"320 GSM brushed cotton fleece, kangaroo pocket",228300,127588,34
+GROC-018,MountainBrew Estate Arabica Coffee Beans,Grocery,"250g tin, medium roast for pour-over & French press",37800,31540,1
+ELEC-019,Pulse Fit Smartwatch,Electronics,"AMOLED display, Bluetooth calling, IPX5 water resistant",688900,494718,31
+FASH-020,Verve Braided Leather Belt,Fashion,"Full-grain vegetable-tanned leather, brass buckle",242700,166976,59
+GROC-021,PureVale Reserve Extra Virgin Olive Oil,Grocery,"250ml tin, single-estate cold press olive oil",81600,46860,77
+ELEC-022,Voltix 1TB Portable SSD,Electronics,"Shock-resistant aluminum enclosure, 3-year warranty",791100,482122,1
+FASH-023,Verve Plaid Wool Scarf,Fashion,"Lightweight thermal knit, itch-free finish",153500,91948,46
+GROC-024,EarthBarn Wildflower Raw Forest Honey,Grocery,"500g glass jar, ethically harvested wildflower honey",75900,64177,63
+ELEC-025,Kinetix 65% Mechanical Keyboard,Electronics,"Per-key RGB backlight, detachable USB-C cable",303500,186967,52
+FASH-026,NorthWear Velocity Running Sneakers,Fashion,"High-traction rubber outsole, heel support counter",502600,298631,39
+GROC-027,LeafCraft Organic Green Tea Leaves,Grocery,"150g zip pouch, antioxidant-rich loose tea leaves",43500,24026,41
+ELEC-028,Nexa Stealth Gaming Mouse,Electronics,"16000 DPI optical sensor, braided USB cable",333700,205510,0
+FASH-029,NorthWear Vintage Canvas Backpack,Fashion,"22L capacity, padded ergonomic shoulder straps",191400,113629,35
+GROC-030,EarthBarn Intense Dark Chocolate Bar,Grocery,"100g bar, 70% single-origin cocoa, vegan & soy-free",41800,31496,33
+ELEC-031,Pulse Studio Webcam,Electronics,"Wide-angle 90-degree lens, plug-and-play USB",568000,440444,49
+FASH-032,LoomCraft Classic Linen Shirt,Fashion,"Tailored fit, lightweight weave, reinforced side seams",269700,159901,0
+GROC-033,HarvestRoot Extra-Long Basmati Rice,Grocery,"1kg pack, naturally aged Himalayan foothills crop",17100,14364,9
+ELEC-034,Aether Studio Desk Lamp,Electronics,"Clamp mount, high CRI 95+ reading light",313000,227148,43
+FASH-035,ThreadLine Classic Polo Shirt,Fashion,"100% combed cotton pique, 2-button placket",211400,145889,64
+GROC-036,PureVale Unsweetened Roasted Peanut Butter,Grocery,"400g jar, no hydrogenated oils or preservatives",29200,17162,2
+ELEC-037,PortLink 7-in-1 USB-C Hub,Electronics,"4K HDMI output, 100W PD pass-through, aluminum body",306500,184608,27
+FASH-038,ThreadLine Vintage Cotton T-Shirt,Fashion,"100% organic cotton, 180 GSM jersey knit",112300,75344,49
+GROC-039,EarthBarn Classic Rolled Oats,Grocery,"750g jar, gluten-free certified whole oats",23000,18536,33
+ELEC-040,Pulse 20000mAh Power Bank,Electronics,"22.5W fast charge, dual USB-C/USB-A ports",370000,271360,54
+FASH-041,Verve Classic Chino Trousers,Fashion,"Tapered fit, zip fly, reinforced belt loops",229100,131658,54
+GROC-042,GreenMill Superfood Chia Seeds,Grocery,"200g pouch, vegan plant-protein source",25800,17785,37
+ELEC-043,SoundCraft Outdoor Bluetooth Speaker,Electronics,"Deep bass radiator, Bluetooth 5.3, built-in mic",700000,528019,40
+FASH-044,Verve Trucker Denim Jacket,Fashion,"12 oz rigid cotton denim, metal shank buttons",470200,272685,19
+GROC-045,NutriMill Roasted Almond Butter,Grocery,"200g glass jar, 100% California almonds, no added oil",37000,24196,75
+ELEC-046,Nexa Pro Smartwatch,Electronics,"Built-in GPS, 100+ sports modes, 1-year warranty",1089200,630342,2
+FASH-047,Verve Oversized Hooded Sweatshirt,Fashion,"Double-lined hood with drawstring, ribbed cuffs",115500,65466,17
+GROC-048,MountainBrew Single-Origin Arabica Coffee Beans,Grocery,"500g pack, freshly roasted whole beans, chocolate notes",104800,76445,54
+ELEC-049,Nexa Pro Portable SSD,Electronics,"Shock-resistant aluminum enclosure, 3-year warranty",979300,549438,30
+FASH-050,Kora Reversible Leather Belt,Fashion,"35mm strap width, 5-hole adjustable sizing",124400,76736,56
+GROC-051,OliveGrove Reserve Extra Virgin Olive Oil,Grocery,"750ml glass bottle, rich polyphenols, cold-extracted",158900,127281,46
+ELEC-052,Voltix Pro Mechanical Keyboard,Electronics,"Gasket-mounted aluminum frame, N-key rollover",736500,479970,51
+FASH-053,Verve Classic Wool Scarf,Fashion,"Lightweight thermal knit, itch-free finish",173400,98791,40
+GROC-054,PureVale Pure Raw Forest Honey,Grocery,"500g glass jar, ethically harvested wildflower honey",77300,59633,65
+ELEC-055,Kinetix Apex Gaming Mouse,Electronics,"RGB lighting, 1000Hz polling rate, 1-year warranty",361500,248147,14
+FASH-056,StrideX Glide Running Sneakers,Fashion,"Lightweight 240g build, removable memory-foam insole",372000,229387,40
+GROC-057,HarvestRoot Mint Green Tea Leaves,Grocery,"200g pack, sun-dried whole leaves, 80+ cups",56300,42224,37
+ELEC-058,OptiView Pro Webcam,Electronics,"2K QHD autofocus, privacy shutter, USB-A/C",651500,372081,17
+FASH-059,TrailPack Commuter Canvas Backpack,Fashion,"22L capacity, padded ergonomic shoulder straps",207000,121058,18
+GROC-060,EarthBarn 85%-Cocoa Dark Chocolate Bar,Grocery,"100g bar, 85% intense dark chocolate, zero palm oil",37700,23467,35
+ELEC-061,Voltix Touch Desk Lamp,Electronics,"3 color temperatures, stepless dimming, USB-C powered",209900,137106,69
+FASH-062,Kora Everyday Linen Shirt,Fashion,"Tailored fit, lightweight weave, reinforced side seams",201100,123062,0
+GROC-063,PureVale Gold Basmati Rice,Grocery,"1kg resealable pouch, 24-month aged long grain",20400,15755,26
+ELEC-064,Voltix 8-in-1 USB-C Hub,Electronics,"3x USB 3.0 ports, SD/TF card reader, braided cable",402600,302040,35
+FASH-065,LoomCraft Classic Polo Shirt,Fashion,"Breathable knit, ribbed collar and cuffs",243600,138562,11
+GROC-066,NutriMill Classic Roasted Peanut Butter,Grocery,"500g jar, high protein 30g/100g, zero added sugar",38100,27864,17
+ELEC-067,Kinetix Boost Power Bank,Electronics,"Pass-through charging, multi-protect safety chip",365800,268925,74
+FASH-068,NorthWear Heavyweight Cotton T-Shirt,Fashion,"Bio-washed soft finish, regular fit",90500,61556,11
+GROC-069,PureVale Classic Rolled Oats,Grocery,"1kg pouch, slow-kilned creamy breakfast oats",38000,23591,33
+ELEC-070,BoomBox Mini Bluetooth Speaker,Electronics,"Deep bass radiator, Bluetooth 5.3, built-in mic",245900,151882,77
+FASH-071,Verve Urban Chino Trousers,Fashion,"98% cotton 2% elastane, comfortable 4-way stretch",176500,101201,57
+GROC-072,PureVale Pure Chia Seeds,Grocery,"250g zip-lock pouch, rich in Omega-3 & fiber",35200,21589,0
+ELEC-073,Nexa Active Smartwatch,Electronics,"Built-in GPS, 100+ sports modes, 1-year warranty",1448200,946439,15
+FASH-074,Verve Classic Denim Jacket,Fashion,"All-season layering fit, 100% cotton",570500,381846,41
+GROC-075,SunOrchard Stone-Ground Almond Butter,Grocery,"350g jar, keto-friendly plant protein spread",87200,48112,51
+ELEC-076,Aether Pro Portable SSD,Electronics,"Shock-resistant aluminum enclosure, 3-year warranty",1074900,649923,35
+FASH-077,ThreadLine Zip Hooded Sweatshirt,Fashion,"320 GSM brushed cotton fleece, kangaroo pocket",259100,156004,10
+GROC-078,MountainBrew Whole Arabica Coffee Beans,Grocery,"250g tin, medium roast for pour-over & French press",77900,53622,16
+ELEC-079,KeyForge Pro Mechanical Keyboard,Electronics,"Hot-swappable tactile switches, PBT keycaps",785700,509221,76
+FASH-080,HideCraft Reversible Leather Belt,Fashion,"Hand-stitched edges, durable everyday wear",77600,53106,2
+GROC-081,PureVale Cold-Pressed Extra Virgin Olive Oil,Grocery,"750ml glass bottle, rich polyphenols, cold-extracted",144400,93412,54
+ELEC-082,HyperEdge Pro Gaming Mouse,Electronics,"RGB lighting, 1000Hz polling rate, 1-year warranty",317900,244475,23
+FASH-083,NorthWear Cashmere-Blend Wool Scarf,Fashion,"Lightweight thermal knit, itch-free finish",230800,129870,9
+GROC-084,EarthBarn Pure Raw Forest Honey,Grocery,"250g glass jar, NMR-tested pure raw honey",28800,17751,47
+ELEC-085,Aether Pro Webcam,Electronics,"1080p 60fps, built-in dual noise-canceling mic",671000,374234,70
+FASH-086,Verve Aero Running Sneakers,Fashion,"Breathable engineered mesh upper, EVA cushioned sole",708800,406581,10
+GROC-087,PureVale Mint Green Tea Leaves,Grocery,"100g airtight tin, whole-leaf Darjeeling green tea",29300,24335,3
+ELEC-088,NordicLite Arc Desk Lamp,Electronics,"Eye-care flicker-free LED, flexible gooseneck",225300,157981,75
+FASH-089,NorthWear Daypack Canvas Backpack,Fashion,"Heavy-duty YKK zippers, dual side bottle pockets",124100,79386,64
+GROC-090,SunOrchard Single-Origin Dark Chocolate Bar,Grocery,"100g bar, 85% intense dark chocolate, zero palm oil",46700,38699,26
+ELEC-091,Nexa 6-in-1 USB-C Hub,Electronics,"3x USB 3.0 ports, SD/TF card reader, braided cable",120700,87339,33
+FASH-092,ThreadLine Everyday Linen Shirt,Fashion,"100% pure flax linen, breathable summer weave",262900,184686,6
+GROC-093,EarthBarn Gold Basmati Rice,Grocery,"2kg pack, unpolished pesticide-free harvest",21900,15325,21
+ELEC-094,ChargeMax 10000mAh Power Bank,Electronics,"Pass-through charging, multi-protect safety chip",200200,115371,52
+FASH-095,Verve Everyday Polo Shirt,Fashion,"Slim fit, pre-shrunk fabric, machine washable",214700,123176,39
+GROC-096,NutriMill Honey Roasted Peanut Butter,Grocery,"500g jar, high protein 30g/100g, zero added sugar",40300,31806,14
+ELEC-097,BoomBox Outdoor Bluetooth Speaker,Electronics,"IPX5 splashproof, TWS pairing, 1-year warranty",684900,431661,26
+FASH-098,ThreadLine Essential Cotton T-Shirt,Fashion,"Bio-washed soft finish, regular fit",132200,77707,24
+GROC-099,EarthBarn Jumbo Rolled Oats,Grocery,"500g resealable pouch, 100% wholegrain rolled oats",16200,12990,25
+ELEC-100,Kinetix Active Smartwatch,Electronics,"Heart-rate & SpO2 tracking, 7-day battery, fast charge",1357200,1016082,32
