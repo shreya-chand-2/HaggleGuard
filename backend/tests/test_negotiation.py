@@ -368,3 +368,31 @@ def test_secret_hygiene_http_error_never_leaks_api_key(monkeypatch) -> None:
 
     gitignore_lines = Path(".gitignore").read_text(encoding="utf-8").splitlines()
     assert ".env" in gitignore_lines
+
+
+def test_post_json_sets_user_agent_and_accept_headers(monkeypatch) -> None:
+    captured: list[urllib.request.Request] = []
+
+    class _FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def read(self) -> bytes:
+            return b'{"choices": [{"message": {"content": "{}"}}]}'
+
+    def fake_urlopen(request, timeout=15.0):
+        captured.append(request)
+        return _FakeResponse()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    groq = GroqLLMClient(model_name="openai/gpt-oss-20b", api_key="test-key", max_retries=0)
+    groq._generate_raw_json("sys", "{}")
+
+    assert len(captured) == 1
+    headers_lower = {k.lower(): v for k, v in captured[0].header_items()}
+    assert headers_lower.get("user-agent") == "HaggleGuard/0.1"
+    assert headers_lower.get("accept") == "application/json"

@@ -74,7 +74,12 @@ def post_json(
     redact_secrets: list[str] | None = None,
 ) -> dict[str, Any]:
     """Send a JSON POST request using stdlib urllib and map HTTP errors cleanly."""
-    req_headers = {"Content-Type": "application/json", **(headers or {})}
+    req_headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": "HaggleGuard/0.1",
+        **(headers or {}),
+    }
     body = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(url=url, data=body, headers=req_headers, method="POST")
 
