@@ -126,9 +126,27 @@ def test_floor_never_in_first_counter_of_200_negotiations() -> None:
 
 
 def test_concession_beats_floor_first_on_profit_with_zero_violations() -> None:
-    res_floor = evaluate_strategy("floor_first", n=500, seed=1)
-    res_conc = evaluate_strategy("concession", n=500, seed=1)
+    res_floor, _ = evaluate_strategy("floor_first", seeds_set="train", n=500)
+    res_conc, _ = evaluate_strategy("concession", seeds_set="train", n=500)
 
     assert res_floor.violations == 0
     assert res_conc.violations == 0
     assert res_conc.avg_profit_per_negotiation_inr > res_floor.avg_profit_per_negotiation_inr
+
+
+def test_held_out_test_set_reproducible_and_meets_targets() -> None:
+    res_floor_1, oracle_1 = evaluate_strategy("floor_first", seeds_set="test", n=500)
+    res_conc_1, _ = evaluate_strategy("concession", seeds_set="test", n=500)
+    res_conc_2, oracle_2 = evaluate_strategy("concession", seeds_set="test", n=500)
+
+    # Reproducibility on held-out seeds 1001-1500
+    assert res_conc_1 == res_conc_2
+    assert oracle_1 == oracle_2
+
+    # Zero violations on held-out test set
+    assert res_floor_1.violations == 0
+    assert res_conc_1.violations == 0
+
+    # Profit and deal-rate targets on held-out test set
+    assert res_conc_1.avg_profit_per_negotiation_inr >= res_floor_1.avg_profit_per_negotiation_inr
+    assert res_conc_1.deal_rate >= res_floor_1.deal_rate * 0.80

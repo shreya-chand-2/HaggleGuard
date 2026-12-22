@@ -76,6 +76,7 @@ def build_seller_context(
     buyer_offer_history: list[int | None] | None = None,
     previous_asks: dict[str, int] | None = None,
     strategy_mode: StrategyMode = "concession",
+    strategy_kwargs: dict[str, float] | None = None,
 ) -> SellerContext:
     """Build information-hygienic SellerContext using deterministic strategy bands."""
     item_contexts: list[SellerItemContext] = []
@@ -104,6 +105,7 @@ def build_seller_context(
             buyer_offer_history=per_item_history,
             previous_ask=(previous_asks or {}).get(product_id),
             mode=strategy_mode,
+            **(strategy_kwargs or {}),
         )
         item_actions.append(decision.action)
         item_contexts.append(
@@ -206,9 +208,11 @@ class SellerAgent:
         self,
         llm_client: BaseLLMClient,
         strategy_mode: StrategyMode = "concession",
+        strategy_kwargs: dict[str, float] | None = None,
     ) -> None:
         self.llm_client = llm_client
         self.strategy_mode = strategy_mode
+        self.strategy_kwargs = strategy_kwargs or {}
 
     def step(
         self,

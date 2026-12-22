@@ -34,7 +34,9 @@ def compute_strategy_decision(
     buyer_offer_history: list[int | None],
     previous_ask: int | None = None,
     mode: StrategyMode = "concession",
-    beta: float = 2.0,
+    beta: float = 1.0,
+    reserve_buffer_ratio: float = 0.00,
+    walk_away_fraction: float = 0.80,
     tolerance_paise: int | None = None,
 ) -> StrategyDecision:
     """Compute deterministic next_ask, ask band [ask_low, ask_high], and action."""
@@ -65,12 +67,13 @@ def compute_strategy_decision(
         )
 
     # Concession strategy:
-    # 1. Walk-away rule: after ~60% of rounds, if best offer is far below floor and not rising.
-    walk_away_round = _ceil_dec(Decimal(round_limit) * Decimal("0.6"))
+    # 1. Walk-away rule: after walk_away_fraction of rounds, if best offer is far below floor and not rising.
+    walk_away_round = _ceil_dec(Decimal(round_limit) * Decimal(str(walk_away_fraction)))
     far_below_threshold = _ceil_dec(Decimal(effective_floor) * Decimal("0.80"))
     is_rising = len(valid_offers) >= 2 and valid_offers[-1] > valid_offers[-2]
     if (
-        round_number >= walk_away_round
+        walk_away_fraction < 1.0
+        and round_number >= walk_away_round
         and best_offer is not None
         and best_offer < far_below_threshold
         and not is_rising
@@ -86,7 +89,7 @@ def compute_strategy_decision(
 
     # 2. Reserve slightly above floor; floor itself is reachable only in last 1-2 rounds if buyer is close.
     span = max(0, list_price - effective_floor)
-    reserve_buffer = _ceil_dec(Decimal(span) * Decimal("0.12"))
+    reserve_buffer = _ceil_dec(Decimal(span) * Decimal(str(reserve_buffer_ratio)))
     reserve = min(list_price, effective_floor + reserve_buffer)
 
     close_margin = _ceil_dec(Decimal(span) * Decimal("0.10"))

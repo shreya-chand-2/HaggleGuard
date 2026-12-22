@@ -121,6 +121,7 @@ class NegotiationSession:
             buyer_offer_history=self.buyer_offer_history,
             previous_asks=self.previous_asks,
             strategy_mode=self.seller_agent.strategy_mode,
+            strategy_kwargs=self.seller_agent.strategy_kwargs,
         )
         turn_result = self.seller_agent.step(
             context=context,
