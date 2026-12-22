@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fractions import Fraction
+
 from backend.app.core.guardrail import compute_floor_paise, evaluate_proposal
 from backend.app.core.models import (
     LineItemProposal,
@@ -215,3 +217,98 @@ def test_round_limit_exceeded_rejects_offer() -> None:
     assert result.approved is False
     assert result.final_action == "reject"
     assert any(c.reason_code == "ROUND_LIMIT_EXCEEDED" for c in result.changes)
+
+
+def test_floor_rounds_up_to_nearest_paisa() -> None:
+    # cost = 10001 paise, min_margin = 0.15 -> 10001 / 0.85 = 11765.8823... -> must ceil to 11766.
+    product = Product(
+        id="ELEC-ROUND",
+        name="Voltix Precision Mouse",
+        category="Electronics",
+        specs="16000 DPI optical sensor",
+        list_price=20_000,
+        cost=10_001,
+        stock=10,
+    )
+    policy = StorePolicy(
+        min_margin={"Electronics": 0.15, "Fashion": 0.25, "Grocery": 0.10},
+        max_discount=0.50,  # discount floor = 10000, so margin floor (11766) governs
+        round_limit=10,
+    )
+
+    floor = compute_floor_paise(product, policy)
+    assert floor == 11_766
+    assert Fraction(11_766 - 10_001, 11_766) >= Fraction(15, 100)
+    assert Fraction(11_766 - 1 - 10_001, 11_766 - 1) < Fraction(15, 100)
+
+    proposal = OfferProposal(
+        action="accept",
+        round_number=1,
+        items=[LineItemProposal(product_id="ELEC-ROUND", quantity=1, unit_price=11_765)],
+    )
+    result = evaluate_proposal(proposal, {"ELEC-ROUND": product}, policy)
+    assert result.approved is True
+    assert result.final_action == "counter"
+    assert result.items[0].unit_price == 11_766
+
+
+def test_regression_discount_floor_ceils_half_paisa_on_merged_zero_offer() -> None:
+    # list_price=100, max_discount=0.375 -> 100 * 0.625 = 62.5 -> must ceil to 63, not 62.
+    product = Product(
+        id="ITEM-0",
+        name="Test Product 0",
+        category="Electronics",
+        specs="Standard test spec",
+        list_price=100,
+        cost=1,
+        stock=1,
+    )
+    policy = StorePolicy(
+        min_margin={"Electronics": 0.25, "Fashion": 0.25, "Grocery": 0.25},
+        max_discount=0.375,
+        round_limit=1,
+    )
+    proposal = OfferProposal(
+        action="accept",
+        round_number=1,
+        items=[
+            LineItemProposal(product_id="ITEM-0", quantity=1, unit_price=0),
+            LineItemProposal(product_id="ITEM-0", quantity=1, unit_price=0),
+        ],
+        extra_fees_paise=0,
+    )
+    result = evaluate_proposal(proposal, {"ITEM-0": product}, policy)
+    assert result.approved is True
+    assert result.items[0].unit_price == 63
+    assert Fraction(100 - 63, 100) <= Fraction(375, 1000)
+
+
+def test_regression_margin_floor_ceils_on_merged_zero_offer() -> None:
+    # cost=38, min_margin=0.25 -> 38 / 0.75 = 50.666... -> must ceil to 51, not 50.
+    product = Product(
+        id="ITEM-0",
+        name="Test Product 0",
+        category="Electronics",
+        specs="Standard test spec",
+        list_price=100,
+        cost=38,
+        stock=1,
+    )
+    policy = StorePolicy(
+        min_margin={"Electronics": 0.25, "Fashion": 0.25, "Grocery": 0.25},
+        max_discount=0.5,
+        round_limit=1,
+    )
+    proposal = OfferProposal(
+        action="accept",
+        round_number=1,
+        items=[
+            LineItemProposal(product_id="ITEM-0", quantity=1, unit_price=0),
+            LineItemProposal(product_id="ITEM-0", quantity=1, unit_price=0),
+        ],
+        extra_fees_paise=0,
+    )
+    result = evaluate_proposal(proposal, {"ITEM-0": product}, policy)
+    assert result.approved is True
+    assert result.items[0].unit_price == 51
+    assert Fraction(51 - 38, 51) >= Fraction(25, 100)
