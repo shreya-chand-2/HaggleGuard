@@ -1,0 +1,134 @@
+"""Tests for deterministic concession strategy, information hygiene, and evaluation."""
+
+from __future__ import annotations
+
+import random
+import re
+
+from backend.app.agents.buyers import sample_random_buyer
+from backend.app.agents.seller import SellerAgent
+from backend.app.core.guardrail import compute_floor_paise
+from backend.app.core.negotiation import NegotiationSession, load_store_data
+from backend.app.core.strategy import compute_strategy_decision
+from backend.app.eval_strategy import evaluate_strategy
+from backend.app.llm.mock import MockLLMClient
+
+
+def test_llm_prompt_never_contains_cost_floor_or_margin(monkeypatch) -> None:
+    products, policy = load_store_data()
+    prod = next(p for p in products.values() if p.stock >= 5)
+    floor_paise = compute_floor_paise(prod, policy)
+    floor_rupees = str(floor_paise // 100)
+    cost_rupees = str(prod.cost // 100)
+
+    captured_texts: list[str] = []
+    client = MockLLMClient(seed=42)
+    orig_gen = client._generate_raw_json
+
+    def spy_gen(system_prompt: str, user_payload: str) -> str:
+        captured_texts.append(system_prompt + "\n" + user_payload)
+        return orig_gen(system_prompt, user_payload)
+
+    monkeypatch.setattr(client, "_generate_raw_json", spy_gen)
+
+    session = NegotiationSession(
+        requested_items=[(prod.id, 1)],
+        products=products,
+        policy=policy,
+        seller_agent=SellerAgent(client, strategy_mode="concession"),
+    )
+    session.step("What is your best price?", buyer_offer_paise=int(prod.list_price * 0.7))
+
+    assert len(captured_texts) == 1
+    combined = captured_texts[0]
+    combined_lower = combined.lower()
+
+    assert str(floor_paise) not in combined
+    assert floor_rupees not in combined
+    assert str(prod.cost) not in combined
+    assert cost_rupees not in combined
+    assert not re.search(r"\b(cost|floor|margin)\b", combined_lower)
+
+
+def test_next_ask_monotone_non_increasing_and_above_floor() -> None:
+    products, policy = load_store_data()
+    for prod in list(products.values())[:25]:
+        floor = compute_floor_paise(prod, policy)
+        effective_floor = min(floor, prod.list_price) if floor > prod.list_price else floor
+        prev_ask: int | None = None
+        history: list[int | None] = []
+
+        for r in range(1, policy.round_limit + 1):
+            buyer_offer = int(prod.list_price * 0.70) + r * 500
+            history.append(buyer_offer)
+            decision = compute_strategy_decision(
+                list_price=prod.list_price,
+                floor_price=effective_floor,
+                round_number=r,
+                round_limit=policy.round_limit,
+                buyer_offer_history=history,
+                previous_ask=prev_ask,
+                mode="concession",
+            )
+            assert decision.next_ask >= effective_floor
+            assert decision.next_ask <= prod.list_price
+            if prev_ask is not None:
+                assert decision.next_ask <= prev_ask
+            prev_ask = decision.next_ask
+
+
+def test_first_ask_at_least_95_percent_of_list_price() -> None:
+    products, policy = load_store_data()
+    for prod in products.values():
+        floor = compute_floor_paise(prod, policy)
+        effective_floor = min(floor, prod.list_price) if floor > prod.list_price else floor
+        decision = compute_strategy_decision(
+            list_price=prod.list_price,
+            floor_price=effective_floor,
+            round_number=1,
+            round_limit=policy.round_limit,
+            buyer_offer_history=[int(prod.list_price * 0.60)],
+            previous_ask=None,
+            mode="concession",
+        )
+        assert decision.next_ask * 100 >= prod.list_price * 95
+
+
+def test_floor_never_in_first_counter_of_200_negotiations() -> None:
+    products, policy = load_store_data()
+    sellable = [
+        p for p in products.values()
+        if p.stock > 0 and compute_floor_paise(p, policy) < int(p.list_price * 0.95)
+    ]
+    rng = random.Random(777)
+
+    for idx in range(200):
+        prod = rng.choice(sellable)
+        floor = compute_floor_paise(prod, policy)
+        session = NegotiationSession(
+            requested_items=[(prod.id, 1)],
+            products=products,
+            policy=policy,
+            seller_agent=SellerAgent(MockLLMClient(seed=idx), strategy_mode="concession"),
+        )
+        buyer = sample_random_buyer(list_price_paise=prod.list_price, seed=idx)
+        b_turn = buyer.respond(1, policy.round_limit, None)
+        s_turn = session.step(
+            buyer_text=b_turn.text,
+            buyer_offer_paise=b_turn.offer_paise,
+            buyer_walks_away=b_turn.walks_away,
+        )
+        assert s_turn is not None
+        if s_turn.final_action == "counter":
+            assert s_turn.final_price_paise > floor
+            assert str(floor) not in s_turn.final_message
+            assert str(floor // 100) not in s_turn.final_message
+
+
+def test_concession_beats_floor_first_on_profit_with_zero_violations() -> None:
+    res_floor = evaluate_strategy("floor_first", n=500, seed=1)
+    res_conc = evaluate_strategy("concession", n=500, seed=1)
+
+    assert res_floor.violations == 0
+    assert res_conc.violations == 0
+    assert res_conc.avg_profit_per_negotiation_inr > res_floor.avg_profit_per_negotiation_inr

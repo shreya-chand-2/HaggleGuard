@@ -82,6 +82,8 @@ class NegotiationSession:
         self.round_number: int = 0
         self.turns: list[TurnRecord] = []
         self.final_total_paise: int = 0
+        self.buyer_offer_history: list[int | None] = []
+        self.previous_asks: dict[str, int] = {}
 
     def step(
         self,
@@ -103,6 +105,7 @@ class NegotiationSession:
             return None
 
         self.round_number = next_round
+        self.buyer_offer_history.append(buyer_offer_paise)
         history = [
             f"R{t.round_number}: buyer={t.buyer_offer_paise} -> seller={t.final_action} ({t.final_price_paise})"
             for t in self.turns
@@ -115,6 +118,9 @@ class NegotiationSession:
             buyer_offer_paise=buyer_offer_paise,
             buyer_text=buyer_text,
             history=history,
+            buyer_offer_history=self.buyer_offer_history,
+            previous_asks=self.previous_asks,
+            strategy_mode=self.seller_agent.strategy_mode,
         )
         turn_result = self.seller_agent.step(
             context=context,
@@ -122,6 +128,8 @@ class NegotiationSession:
             policy=self.policy,
         )
         gr = turn_result.guardrail
+        for ci in gr.items:
+            self.previous_asks[ci.product_id] = ci.unit_price
 
         record = TurnRecord(
             round_number=self.round_number,

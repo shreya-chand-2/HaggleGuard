@@ -8,6 +8,7 @@ from pathlib import Path
 from backend.app.agents.seller import SellerAgent
 from backend.app.core.messages import format_paise_inr
 from backend.app.core.negotiation import NegotiationSession, TurnRecord, load_store_data
+from backend.app.core.strategy import StrategyMode
 from backend.app.llm.base import build_llm_from_env
 from backend.app.llm.mock import MockLLMClient
 
@@ -47,7 +48,11 @@ def _print_turn(turn: TurnRecord, verbose: bool = False) -> None:
     print(f"Seller -> Buyer: {turn.final_message}")
 
 
-def run_offline_demo(data_dir: Path = Path("data"), verbose: bool = False) -> NegotiationSession:
+def run_offline_demo(
+    data_dir: Path = Path("data"),
+    verbose: bool = False,
+    strategy: StrategyMode = "concession",
+) -> NegotiationSession:
     """Run a deterministic offline negotiation demo using MockLLMClient."""
     products, policy = load_store_data(data_dir)
     # Pick the first in-stock Electronics item.
@@ -57,7 +62,7 @@ def run_offline_demo(data_dir: Path = Path("data"), verbose: bool = False) -> Ne
         requested_items=[(product.id, 1)],
         products=products,
         policy=policy,
-        seller_agent=SellerAgent(llm),
+        seller_agent=SellerAgent(llm, strategy_mode=strategy),
     )
 
     print(
@@ -100,6 +105,7 @@ def run_interactive(
     quantity: int,
     data_dir: Path = Path("data"),
     verbose: bool = False,
+    strategy: StrategyMode = "concession",
 ) -> None:
     """Run an interactive terminal negotiation using the provider configured in .env."""
     products, policy = load_store_data(data_dir)
@@ -111,7 +117,7 @@ def run_interactive(
         requested_items=[(product_id, quantity)],
         products=products,
         policy=policy,
-        seller_agent=SellerAgent(llm),
+        seller_agent=SellerAgent(llm, strategy_mode=strategy),
     )
 
     print(
@@ -145,12 +151,24 @@ def main() -> None:
     parser.add_argument("--qty", type=int, default=1, help="Quantity to negotiate.")
     parser.add_argument("--data-dir", type=Path, default=Path("data"), help="Path to data directory.")
     parser.add_argument("--verbose", action="store_true", help="Print raw LLM proposals and guardrail changes.")
+    parser.add_argument(
+        "--strategy",
+        choices=["floor_first", "concession"],
+        default="concession",
+        help="Seller pricing strategy.",
+    )
     args = parser.parse_args()
 
     if args.demo:
-        run_offline_demo(data_dir=args.data_dir, verbose=args.verbose)
+        run_offline_demo(data_dir=args.data_dir, verbose=args.verbose, strategy=args.strategy)
     else:
-        run_interactive(product_id=args.product, quantity=args.qty, data_dir=args.data_dir, verbose=args.verbose)
+        run_interactive(
+            product_id=args.product,
+            quantity=args.qty,
+            data_dir=args.data_dir,
+            verbose=args.verbose,
+            strategy=args.strategy,
+        )
 
 
 if __name__ == "__main__":

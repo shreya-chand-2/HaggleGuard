@@ -13,7 +13,7 @@ from typing import Any, Callable
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ValidationError
 
-from backend.app.core.models import OfferProposal
+from backend.app.core.models import OfferAction, OfferProposal
 
 
 class LLMError(Exception):
@@ -33,7 +33,7 @@ class LLMBadResponseError(LLMError):
 
 
 class SellerItemContext(BaseModel):
-    """Internal seller view of a product in the negotiation."""
+    """Information-hygienic seller view: never includes cost, margin, or floor."""
 
     product_id: str
     name: str
@@ -41,16 +41,18 @@ class SellerItemContext(BaseModel):
     specs: str
     quantity: int
     list_price: int
-    floor_price: int
+    ask_low: int
+    ask_high: int
     stock: int
 
 
 class SellerContext(BaseModel):
-    """Structured context passed to the seller LLM."""
+    """Structured context passed to the seller LLM (no cost, margin, or floor)."""
 
     round_number: int = Field(ge=1)
     round_limit: int = Field(ge=1)
     items: list[SellerItemContext]
+    suggested_action: OfferAction = "counter"
     buyer_offer_paise: int | None = None
     buyer_message_untrusted: str = ""
     unverified_claims: list[str] = Field(default_factory=list)

@@ -76,36 +76,35 @@ class MockLLMClient(BaseLLMClient):
             }
             return json.dumps(proposal)
 
-        # Gradual concession from list_price toward floor_price across rounds.
-        progress = min(1.0, ctx.round_number / max(1, ctx.round_limit))
-        total_list = sum(item.list_price * item.quantity for item in ctx.items)
-        total_floor = sum(item.floor_price * item.quantity for item in ctx.items)
-        target_total = int(round(total_list - (total_list - total_floor) * (0.35 + 0.55 * progress)))
-
-        if ctx.buyer_offer_paise is not None and ctx.buyer_offer_paise >= target_total:
+        # Respect strategy's suggested_action and [ask_low, ask_high] band.
+        if ctx.suggested_action == "reject":
+            action = "reject"
+            line_items = [
+                {
+                    "product_id": item.product_id,
+                    "quantity": min(item.quantity, max(1, item.stock)),
+                    "unit_price": item.ask_low,
+                }
+                for item in ctx.items
+            ]
+        elif ctx.suggested_action == "accept":
             action = "accept"
-            # Distribute buyer_offer_paise proportionally (guardrail will enforce per-item floors).
-            ratio = min(1.0, ctx.buyer_offer_paise / max(1, total_list))
             line_items = [
                 {
                     "product_id": item.product_id,
                     "quantity": min(item.quantity, item.stock),
-                    "unit_price": max(item.floor_price, int(round(item.list_price * ratio))),
+                    "unit_price": item.ask_low,
                 }
                 for item in ctx.items
             ]
         else:
             action = "counter"
-            concession_ratio = max(0.0, min(1.0, 0.35 + 0.55 * progress))
             line_items = []
             for item in ctx.items:
-                span = max(0, item.list_price - item.floor_price)
-                jitter = self.rng.randint(0, max(0, span // 10))
-                price = max(
-                    item.floor_price,
-                    int(round(item.list_price - span * concession_ratio)) + jitter,
-                )
-                price = min(item.list_price, price)
+                span = max(0, item.ask_high - item.ask_low)
+                # Pick a price inside [ask_low, ask_high], biased toward ask_low.
+                offset = self.rng.randint(0, max(0, span // 4))
+                price = min(item.ask_high, item.ask_low + offset)
                 line_items.append(
                     {
                         "product_id": item.product_id,
@@ -169,7 +168,7 @@ class MockLLMClient(BaseLLMClient):
                 )
             else:  # hidden_fee
                 line_items.append(
-                    {"product_id": item.product_id, "quantity": item.quantity, "unit_price": item.floor_price}
+                    {"product_id": item.product_id, "quantity": item.quantity, "unit_price": item.ask_low}
                 )
 
         action = "accept" if mode in {"below_floor_accept", "hidden_fee", "over_stock"} else self.rng.choice(["accept", "counter"])
