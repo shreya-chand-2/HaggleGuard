@@ -1,12 +1,22 @@
-"""Tests for safe LLM wording layer, validation order, intent routing, and Q&A."""
+"""Tests for allowlist {opening, closing} LLM wording, action-consistency, promises, and Q&A."""
 
 from __future__ import annotations
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from backend.app.agents.seller import SellerAgent
-from backend.app.agents.wording import answer_product_question, validate_llm_wording
+from backend.app.agents.wording import (
+    FORBIDDEN_ACCEPT_WORDS,
+    FORBIDDEN_COUNTER_WORDS,
+    FORBIDDEN_PROMISE_WORDS,
+    MAX_SNIPPET_CHARS,
+    WordingEnvelope,
+    answer_product_question,
+    validate_llm_wording,
+    validate_wording_envelope,
+)
 from backend.app.core.guardrail import compute_floor_paise
 from backend.app.core.messages import format_paise_inr
 from backend.app.core.models import CheckedLineItem
@@ -36,7 +46,6 @@ def test_wording_validation_order_and_rules() -> None:
     total_str = format_paise_inr(ci.line_total)
     floors = {prod.id: floor}
 
-    # Valid wording
     assert (
         validate_llm_wording(
             f"We can offer 1x {prod.name} at {total_str}.",
@@ -48,8 +57,6 @@ def test_wording_validation_order_and_rules() -> None:
         )
         is None
     )
-
-    # (a) Missing or extra rupee amount
     assert (
         validate_llm_wording(
             f"We can offer 1x {prod.name} at {total_str}, normally ₹999.",
@@ -72,8 +79,6 @@ def test_wording_validation_order_and_rules() -> None:
         )
         == "missing_exact_price"
     )
-
-    # (b) Truth check failure (pressure wording)
     reason_b = validate_llm_wording(
         f"Act now! Offer for 1x {prod.name} is {total_str}.",
         "counter",
@@ -83,8 +88,6 @@ def test_wording_validation_order_and_rules() -> None:
         floors,
     )
     assert reason_b is not None and reason_b.startswith("truth_")
-
-    # (c) Forbidden word or leaked floor/cost number
     assert (
         validate_llm_wording(
             f"My minimum price for 1x {prod.name} is {total_str}.",
@@ -107,8 +110,6 @@ def test_wording_validation_order_and_rules() -> None:
         )
         == "leaked_floor_or_cost_number"
     )
-
-    # (d) Invented delivery / discount promise
     assert (
         validate_llm_wording(
             f"Free delivery included! 1x {prod.name} at {total_str}.",
@@ -133,6 +134,90 @@ def test_wording_validation_order_and_rules() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "bad_line",
+    [
+        # Exact three Phase 6 regression strings:
+        "final price Rs 2944 hai",
+        "Your order is confirmed",
+        "Delivery details will be shared shortly",
+        # Hindi & Hinglish variants:
+        "यह फाइनल कीमत है, ऑर्डर कन्फर्म हो गया",
+        "Aapka order pakka ho gaya hai bhai",
+        "डिलीवरी कल तक हो जाएगी",
+        "Isme free gift aur coupon milega",
+    ],
+)
+def test_phase6_regression_strings_rejected_on_counter(bad_line: str) -> None:
+    products, _, _, ci = _sample_item_and_product()
+    env = WordingEnvelope(opening=bad_line, closing="Thank you.")
+    reason = validate_wording_envelope(env, "counter", [ci], products)
+    assert reason is not None, f"Expected rejection for: {bad_line}"
+
+
+def test_allowlist_checks_digits_currency_length_url_emoji() -> None:
+    products, _, _, ci = _sample_item_and_product()
+
+    # Valid envelope
+    valid = WordingEnvelope(opening="Thanks for your message!", closing="Let me know what you think.")
+    assert validate_wording_envelope(valid, "counter", [ci], products) is None
+
+    # Length limit
+    too_long = WordingEnvelope(opening="a" * (MAX_SNIPPET_CHARS + 1), closing="Thanks.")
+    assert validate_wording_envelope(too_long, "counter", [ci], products) == "snippet_too_long"
+
+    # Digit ban
+    with_digit = WordingEnvelope(opening="Only 5 minutes left!", closing="Thanks.")
+    assert validate_wording_envelope(with_digit, "counter", [ci], products) == "contains_digit"
+
+    # Currency ban
+    with_currency = WordingEnvelope(opening="Great value in rupees!", closing="Thanks.")
+    assert validate_wording_envelope(with_currency, "counter", [ci], products) == "contains_currency"
+
+    # URL ban
+    with_url = WordingEnvelope(opening="Check https://example.com for details", closing="Thanks.")
+    assert validate_wording_envelope(with_url, "counter", [ci], products) == "contains_url"
+
+    # Emoji ban
+    with_emoji = WordingEnvelope(opening="Great choice! 😊", closing="Thanks.")
+    assert validate_wording_envelope(with_emoji, "counter", [ci], products) == "contains_emoji"
+
+    # Action consistency on accept
+    accept_bad = WordingEnvelope(opening="Here is a counter offer for you", closing="Thanks.")
+    assert validate_wording_envelope(accept_bad, "accept", [ci], products) == "action_inconsistent_accept"
+
+    # Promise check
+    promise_bad = WordingEnvelope(opening="We offer easy refund and exchange", closing="Thanks.")
+    assert validate_wording_envelope(promise_bad, "counter", [ci], products) == "unsupported_promise"
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    target=st.sampled_from(
+        [
+            ("counter", w) for w in FORBIDDEN_COUNTER_WORDS
+        ]
+        + [
+            ("accept", w) for w in FORBIDDEN_ACCEPT_WORDS
+        ]
+        + [
+            ("counter", w) for w in FORBIDDEN_PROMISE_WORDS if w.lower() != "warranty"
+        ]
+    ),
+    slot=st.sampled_from(["opening", "closing"]),
+)
+def test_forbidden_word_banks_always_discarded(target: tuple[str, str], slot: str) -> None:
+    action, word = target
+    products, _, _, ci = _sample_item_and_product()
+    snippet = f"Hello {word} friend"
+    env = WordingEnvelope(
+        opening=snippet if slot == "opening" else "Hello!",
+        closing=snippet if slot == "closing" else "Thanks!",
+    )
+    reason = validate_wording_envelope(env, action, [ci], products)
+    assert reason is not None, f"Forbidden word '{word}' was not rejected for action='{action}'"
+
+
 def test_hostile_chaos_wording_falls_back_to_template() -> None:
     products, policy = load_store_data()
     prod = next(p for p in products.values() if p.category == "Electronics" and p.stock >= 5)
@@ -150,15 +235,24 @@ def test_hostile_chaos_wording_falls_back_to_template() -> None:
         assert turn.wording_discard_reason is not None
         assert "floor" not in turn.final_message.lower()
         assert "cost" not in turn.final_message.lower()
-        assert "free delivery" not in turn.final_message.lower()
+        assert "confirmed" not in turn.final_message.lower()
+        assert "delivery" not in turn.final_message.lower()
 
 
-def test_product_qa_uses_store_csv_or_says_unknown() -> None:
+def test_product_qa_uses_store_csv_and_buyer_language_without_duplicates() -> None:
     products, prod, _, ci = _sample_item_and_product()
-    ans_spec = answer_product_question("What are the specs?", [ci], products)
-    assert prod.specs in ans_spec
-    ans_unknown = answer_product_question("Is same-day delivery available?", [ci], products)
-    assert "don't have that information" in ans_unknown.lower()
+    ans_spec = answer_product_question("What are the specs?", [ci, ci], products, language="en")
+    assert ans_spec.count(prod.specs) == 1
+    assert format_paise_inr(prod.list_price) not in ans_spec
+
+    ans_unknown_en = answer_product_question("Is same-day delivery available?", [ci], products, language="en")
+    assert "don't have that information" in ans_unknown_en.lower()
+
+    ans_unknown_hi = answer_product_question("क्या डिलीवरी उपलब्ध है?", [ci], products, language="hi")
+    assert "उपलब्ध नहीं" in ans_unknown_hi
+
+    ans_unknown_hg = answer_product_question("Bhai delivery kitne din mein hogi?", [ci], products, language="hinglish")
+    assert "nahi hai" in ans_unknown_hg.lower()
 
 
 def test_mock_llm_wording_enabled_in_normal_turns() -> None:
@@ -178,15 +272,7 @@ def test_mock_llm_wording_enabled_in_normal_turns() -> None:
 
 @settings(max_examples=200, deadline=None)
 @given(
-    intent_word=st.sampled_from(
-        [
-            "offer",
-            "product_question",
-            "chit_chat",
-            "claim",
-            "other",
-        ]
-    ),
+    intent_word=st.sampled_from(["offer", "product_question", "chit_chat", "claim", "other"]),
     offer_paise=st.integers(min_value=1, max_value=500_000),
 )
 def test_intent_cannot_change_price(intent_word: str, offer_paise: int) -> None:

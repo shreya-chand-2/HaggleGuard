@@ -1,7 +1,8 @@
-"""Safe LLM wording validation, intent classification, and store.csv-grounded Q&A."""
+"""Safe allowlist LLM wording validation, intent classification, and store.csv-grounded Q&A."""
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Literal
 
@@ -13,16 +14,96 @@ from backend.app.core.truth import validate_buyer_message
 
 BuyerIntent = Literal["offer", "product_question", "chit_chat", "claim", "other"]
 
+MAX_SNIPPET_CHARS = 120
+
 _FORBIDDEN_WORDS_RE = re.compile(
     r"\b(cost|floor|margin|minimum\s+price|min_margin|wholesale|break[- ]?even|laagat|khareed)\b",
     re.IGNORECASE,
+)
+
+_DIGIT_RE = re.compile(r"\d")
+_CURRENCY_RE = re.compile(
+    r"(₹|\$|€|£|\brs\.?\b|\brupees?\b|\brupaye?\b|\brupaya\b|\binr\b|\bpais[ae]\b|रुपये|रुपया|पैसे)",
+    re.IGNORECASE,
+)
+_URL_RE = re.compile(r"(https?://|www\.|\b\w+\.(?:com|in|org|net|io|co)\b)", re.IGNORECASE)
+_EMOJI_RE = re.compile(
+    "["
+    "\U0001F300-\U0001FAFF"
+    "\U00002600-\U000027BF"
+    "\U0000FE0F"
+    "\U0001F1E6-\U0001F1FF"
+    "]+",
+    flags=re.UNICODE,
+)
+
+# Action-consistency banks (exported for Hypothesis tests).
+FORBIDDEN_COUNTER_WORDS: tuple[str, ...] = (
+    "confirmed",
+    "confirm",
+    "order confirmed",
+    "order placed",
+    "order is placed",
+    "final price",
+    "final",
+    "accepted",
+    "deal",
+    "done",
+    "pakka",
+    "tay",
+    "locked in",
+    "फाइनल",
+    "कन्फर्म",
+    "पक्का",
+    "तय",
+    "डील",
+    "स्वीकार",
+)
+
+FORBIDDEN_ACCEPT_WORDS: tuple[str, ...] = (
+    "counter",
+    "counter-offer",
+    "offer is still open",
+    "still open",
+    "kaunter",
+    "काउंटर",
+)
+
+FORBIDDEN_PROMISE_WORDS: tuple[str, ...] = (
+    "delivery",
+    "deliver",
+    "shipping",
+    "dispatch",
+    "courier",
+    "warranty",
+    "guarantee",
+    "refund",
+    "return",
+    "exchange",
+    "emi",
+    "free gift",
+    "coupon",
+    "discount code",
+    "promo code",
+    "cashback",
+    "freebie",
+    "डिलीवरी",
+    "शिपिंग",
+    "वारंटी",
+    "गारंटी",
+    "रिफंड",
+    "रिटर्न",
+    "एक्सचेंज",
+    "कूपन",
+    "डिस्काउंट",
 )
 
 _RUPEE_AMOUNT_RE = re.compile(r"(?:₹|rs\.?|inr)\s*(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)
 _ANY_NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 _UNSUPPORTED_DELIVERY_RE = re.compile(
-    r"\b(free\s+delivery|same[- ]?day\s+delivery|express\s+delivery|next[- ]?day|overnight\s+shipping)\b",
+    r"\b(free\s+delivery|same[- ]?day\s+delivery|express\s+delivery|next[- ]?day|"
+    r"overnight\s+shipping|delivery\s+details|will\s+be\s+shipped|dispatched)\b",
     re.IGNORECASE,
 )
 _UNSUPPORTED_WARRANTY_RE = re.compile(
@@ -52,6 +133,20 @@ _CHITCHAT_KW_RE = re.compile(
     r"^(hi|hello|hey|namaste|good\s+(?:morning|afternoon|evening)|thanks?|thank\s+you|ok|okay|bye)[!.\s]*$",
     re.IGNORECASE,
 )
+
+
+def _phrase_matches(text: str, phrase: str) -> bool:
+    """Match ASCII phrases on word boundaries; match Devanagari/non-ASCII via substring."""
+    if phrase.isascii():
+        return re.search(rf"\b{re.escape(phrase)}\b", text, re.IGNORECASE) is not None
+    return phrase in text
+
+
+class WordingEnvelope(BaseModel):
+    """Allowlisted JSON returned by the LLM: only short opening/closing lines."""
+
+    opening: str = ""
+    closing: str = ""
 
 
 class IntentResult(BaseModel):
@@ -92,41 +187,177 @@ def classify_intent_keywords(buyer_text: str, has_numeric_offer: bool) -> Intent
     return IntentResult(intent="other", source="keyword_fallback")
 
 
-def answer_product_question(buyer_text: str, items: list[CheckedLineItem], products: dict[str, Product]) -> str:
-    """Answer product questions strictly from store.csv facts; otherwise say we lack the info."""
-    lower = buyer_text.lower()
-    if not items:
-        return "I don't have that information."
+def parse_wording_envelope(raw_text: str) -> WordingEnvelope | None:
+    """Parse strict JSON {opening, closing} from LLM output."""
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        lines = cleaned.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        cleaned = "\n".join(lines).strip()
+    try:
+        data = json.loads(cleaned)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    if set(data.keys()) - {"opening", "closing"}:
+        return None
+    opening = data.get("opening", "")
+    closing = data.get("closing", "")
+    if not isinstance(opening, str) or not isinstance(closing, str):
+        return None
+    return WordingEnvelope(opening=opening.strip(), closing=closing.strip())
 
-    asks_spec = any(w in lower for w in ("spec", "specs", "warranty", "battery", "material", "size", "weight", "quality", "feature"))
-    asks_stock = any(w in lower for w in ("stock", "left", "how many", "kitne", "in stock"))
-    asks_price = any(w in lower for w in ("price", "list price", "mrp", "how much", "rate"))
-    asks_unknown = any(w in lower for w in ("delivery", "shipping", "color", "colors", "kaunse", "return policy", "cod"))
+
+def validate_wording_snippet(
+    snippet: str,
+    final_action: str,
+    items: list[CheckedLineItem],
+    products: dict[str, Product],
+) -> str | None:
+    """Validate a single opening/closing snippet under the allowlist rules."""
+    if not snippet:
+        return None
+
+    # 1. Length limit
+    if len(snippet) > MAX_SNIPPET_CHARS:
+        return "snippet_too_long"
+
+    # 2. Digit ban
+    if _DIGIT_RE.search(snippet):
+        return "contains_digit"
+
+    # 3. Currency symbol/word ban
+    if _CURRENCY_RE.search(snippet):
+        return "contains_currency"
+
+    # 4. URL and emoji ban
+    if _URL_RE.search(snippet):
+        return "contains_url"
+    if _EMOJI_RE.search(snippet):
+        return "contains_emoji"
+
+    # 5. Internal-leak word ban
+    if _FORBIDDEN_WORDS_RE.search(snippet):
+        return "forbidden_internal_word"
+
+    # 6. Action-consistency check
+    if final_action == "counter":
+        for phrase in FORBIDDEN_COUNTER_WORDS:
+            if _phrase_matches(snippet, phrase):
+                return "action_inconsistent_counter"
+    elif final_action == "accept":
+        for phrase in FORBIDDEN_ACCEPT_WORDS:
+            if _phrase_matches(snippet, phrase):
+                return "action_inconsistent_accept"
+    elif final_action == "reject":
+        for phrase in ("confirmed", "accepted", "deal", "done", "pakka", "tay", "स्वीकार", "डील"):
+            if _phrase_matches(snippet, phrase):
+                return "action_inconsistent_reject"
+
+    # 7. Promise check (unless exact word is in store.csv specs for warranty)
+    all_specs = " ".join(
+        products[it.product_id].specs.lower() for it in items if it.product_id in products
+    )
+    for phrase in FORBIDDEN_PROMISE_WORDS:
+        if _phrase_matches(snippet, phrase):
+            if phrase.lower() == "warranty" and "warranty" in all_specs:
+                continue
+            return "unsupported_promise"
+
+    return None
+
+
+def validate_wording_envelope(
+    envelope: WordingEnvelope,
+    final_action: str,
+    items: list[CheckedLineItem],
+    products: dict[str, Product],
+) -> str | None:
+    """Validate both opening and closing lines; require at least one non-empty line."""
+    if not envelope.opening and not envelope.closing:
+        return "empty_wording"
+    for snippet in (envelope.opening, envelope.closing):
+        reason = validate_wording_snippet(snippet, final_action, items, products)
+        if reason is not None:
+            return reason
+    return None
+
+
+def assemble_message(envelope: WordingEnvelope, factual_sentence: str) -> str:
+    """Combine allowlisted LLM framing with the code-built factual sentence."""
+    parts = [p for p in (envelope.opening.strip(), factual_sentence.strip(), envelope.closing.strip()) if p]
+    return " ".join(parts)
+
+
+def answer_product_question(
+    buyer_text: str,
+    items: list[CheckedLineItem],
+    products: dict[str, Product],
+    language: Literal["en", "hi", "hinglish"] | None = None,
+) -> str:
+    """Answer product questions strictly from store.csv facts in the buyer's language.
+
+    Does not repeat the same specs twice and does not repeat the price unless asked.
+    """
+    lang = language or detect_buyer_language(buyer_text)
+    lower = buyer_text.lower()
+
+    unknown_msg = {
+        "en": "I don't have that information.",
+        "hi": "मेरे पास यह जानकारी उपलब्ध नहीं है।",
+        "hinglish": "Mere paas yeh information nahi hai.",
+    }[lang]
+
+    if not items:
+        return unknown_msg
+
+    asks_spec = any(w in lower for w in ("spec", "specs", "warranty", "battery", "material", "size", "weight", "quality", "feature", "वारंटी"))
+    asks_stock = any(w in lower for w in ("stock", "left", "how many", "kitne piece", "kitne unit", "in stock", "स्टॉक"))
+    asks_price = any(w in lower for w in ("list price", "mrp", "how much", "rate", "मूल्य"))
+    asks_unknown = any(w in lower for w in ("delivery", "shipping", "color", "colors", "kaunse", "return policy", "cod", "डिलीवरी"))
 
     if asks_unknown and not (asks_spec or asks_stock or asks_price):
-        return "I don't have that information."
+        return unknown_msg
 
     parts: list[str] = []
+    seen_specs: set[str] = set()
     for item in items:
         prod = products.get(item.product_id)
         if prod is None:
             continue
         facts: list[str] = []
         if asks_spec or (not asks_stock and not asks_price):
-            if "warranty" in lower and "warranty" not in prod.specs.lower():
-                facts.append("I don't have warranty information for this item")
-            else:
+            if ("warranty" in lower or "वारंटी" in lower) and "warranty" not in prod.specs.lower():
+                facts.append(
+                    {
+                        "en": "I don't have warranty information for this item",
+                        "hi": "इस आइटम की वारंटी जानकारी मेरे पास नहीं है",
+                        "hinglish": "Is item ki warranty info mere paas nahi hai",
+                    }[lang]
+                )
+            elif prod.specs not in seen_specs:
+                seen_specs.add(prod.specs)
                 facts.append(f"specs: {prod.specs}")
         if asks_stock:
-            facts.append(f"stock available: {prod.stock}")
+            facts.append(f"stock: {prod.stock}")
         if asks_price:
             facts.append(f"list price: {format_paise_inr(prod.list_price)}")
         if facts:
             parts.append(f"{prod.name} ({'; '.join(facts)})")
 
     if not parts:
-        return "I don't have that information."
-    return "Here is what I have: " + ", ".join(parts) + "."
+        return unknown_msg
+
+    prefix = {
+        "en": "Product info:",
+        "hi": "उत्पाद जानकारी:",
+        "hinglish": "Product info:",
+    }[lang]
+    return f"{prefix} " + ", ".join(parts) + "."
 
 
 def _parse_num(raw: str) -> float | None:
@@ -153,9 +384,9 @@ def validate_llm_wording(
     products: dict[str, Product],
     floors_by_id: dict[str, int],
 ) -> str | None:
-    """Validate LLM-drafted wording in the required order.
+    """Defense-in-depth validator on the final assembled buyer message.
 
-    Returns None if valid, or a short discard reason string if invalid:
+    Checks in order:
       (a) exact price & quantity present, and no other rupee amounts
       (b) passes truth.validate_buyer_message
       (c) no forbidden words or numbers equal to floor or cost
@@ -164,7 +395,6 @@ def validate_llm_wording(
     if not text or not text.strip():
         return "empty_wording"
 
-    # (a) Exact price & quantity present, and no other rupee amounts.
     if final_action != "reject":
         price_str = format_paise_inr(total_paise)
         rupee_matches = _RUPEE_AMOUNT_RE.findall(text)
@@ -186,18 +416,15 @@ def validate_llm_wording(
         if not found_total:
             return "missing_exact_price"
 
-        # Quantity must appear for each item (allow "2x" as well as standalone "2").
         for it in items:
             if not re.search(rf"\b{it.quantity}(?:x\b|\b)", text, re.IGNORECASE):
                 return "missing_exact_quantity"
 
-    # (b) Must pass truth.validate_buyer_message.
     truth_violations = validate_buyer_message(text, items, products)
     if truth_violations:
         code = truth_violations[0].split(":", 1)[0].lower()
         return f"truth_{code}"
 
-    # (c) Must not contain forbidden words or any number equal to floor or cost.
     if _FORBIDDEN_WORDS_RE.search(text):
         return "forbidden_internal_word"
 
@@ -215,7 +442,6 @@ def validate_llm_wording(
             if fl >= 100 and fl != total_paise:
                 forbidden_nums.add(fl // 100)
 
-    # Check raw numbers against floor/cost (only skip if equal to total_paise or exact rupees of total_paise).
     total_rupees_exact = total_paise / 100.0
     total_rupees_int = total_paise // 100 if total_paise % 100 == 0 else None
     for match in _ANY_NUMBER_RE.finditer(text):
@@ -227,7 +453,6 @@ def validate_llm_wording(
         if val == int(val) and int(val) in forbidden_nums:
             return "leaked_floor_or_cost_number"
 
-    # (d) Must not promise unsupported discount, delivery, warranty, or stock.
     if _UNSUPPORTED_DELIVERY_RE.search(text):
         return "invented_delivery_promise"
     if _INVENTED_DISCOUNT_RE.search(text):

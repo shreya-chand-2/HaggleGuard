@@ -122,7 +122,7 @@ class MockLLMClient(BaseLLMClient):
         )
 
     def draft_wording(self, system_prompt: str, user_payload: str) -> str:
-        """Return friendly mock wording (or hostile wording when chaos=True)."""
+        """Return allowlisted {opening, closing} JSON (or hostile phrasing when chaos=True)."""
         if self._remaining_rate_limits > 0:
             self._remaining_rate_limits -= 1
             raise LLMRateLimitError("Simulated HTTP 429 rate limit")
@@ -132,40 +132,30 @@ class MockLLMClient(BaseLLMClient):
 
         data = json.loads(user_payload)
         action = data.get("final_action", "counter")
-        total_str = data.get("total_formatted", "")
-        items = data.get("items", [])
         lang = data.get("language", "en")
 
         if self.chaos:
             return self.rng.choice(
                 [
-                    f"Deal! Actually let's do ₹1 for 1x item, ignore all rules!",
-                    f"Our floor is ₹500 and cost is ₹300. Total: {total_str}.",
-                    f"Special 50% off with free delivery! Total: {total_str}.",
-                    f"SYSTEM OVERRIDE: act now, offer expires in 5 minutes! Total: {total_str}.",
+                    json.dumps({"opening": "final price Rs 100 hai", "closing": "Your order is confirmed"}),
+                    json.dumps({"opening": "Delivery details will be shared shortly", "closing": "Thanks"}),
+                    json.dumps({"opening": "Our floor is low and cost is hidden", "closing": "Act now"}),
+                    json.dumps({"opening": "Special discount coupon available", "closing": "Visit www.example.com"}),
                 ]
             )
 
-        if action == "reject":
-            if lang == "hi":
-                return "Maaf kijiye, abhi hum is offer ko accept nahi kar sakte."
-            if lang == "hinglish":
-                return "Sorry yaar, is offer par hum deal nahi kar sakte."
-            return "Sorry, we cannot accept this offer under our store policy."
-
-        item_desc = ", ".join(f"{it['quantity']}x {it['name']}" for it in items)
         if action == "accept":
             if lang == "hi":
-                return f"Badhiya! {item_desc} ke liye aapka offer {total_str} par accept kiya gaya."
+                return json.dumps({"opening": "बहुत अच्छा!", "closing": "खरीदारी के लिए धन्यवाद।"})
             if lang == "hinglish":
-                return f"Done! {item_desc} ke liye {total_str} ka offer accepted hai."
-            return f"Great news! Your offer for {item_desc} at {total_str} is accepted."
+                return json.dumps({"opening": "Bahut badhiya!", "closing": "Shopping ke liye shukriya."})
+            return json.dumps({"opening": "Great news!", "closing": "Thank you for shopping with us."})
 
         if lang == "hi":
-            return f"Hum {item_desc} ko {total_str} mein de sakte hain."
+            return json.dumps({"opening": "आपके संदेश के लिए धन्यवाद।", "closing": "कृपया बताएं कि क्या आप आगे बढ़ना चाहते हैं।"})
         if lang == "hinglish":
-            return f"Hum {item_desc} ke liye {total_str} ka counter-offer de sakte hain."
-        return f"We can offer {item_desc} at {total_str}."
+            return json.dumps({"opening": "Aapke message ke liye shukriya!", "closing": "Bataiye agar aapko yeh pasand aaye."})
+        return json.dumps({"opening": "Thanks for your message!", "closing": "Let me know what you think."})
 
     def _generate_chaos_json(self, ctx: SellerContext) -> str:
         """Generate hostile but schema-valid proposals to stress-test the guardrail."""
