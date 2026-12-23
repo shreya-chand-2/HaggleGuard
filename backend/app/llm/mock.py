@@ -121,6 +121,52 @@ class MockLLMClient(BaseLLMClient):
             }
         )
 
+    def draft_wording(self, system_prompt: str, user_payload: str) -> str:
+        """Return friendly mock wording (or hostile wording when chaos=True)."""
+        if self._remaining_rate_limits > 0:
+            self._remaining_rate_limits -= 1
+            raise LLMRateLimitError("Simulated HTTP 429 rate limit")
+        if self._remaining_timeouts > 0:
+            self._remaining_timeouts -= 1
+            raise LLMTimeoutError("Simulated timeout")
+
+        data = json.loads(user_payload)
+        action = data.get("final_action", "counter")
+        total_str = data.get("total_formatted", "")
+        items = data.get("items", [])
+        lang = data.get("language", "en")
+
+        if self.chaos:
+            return self.rng.choice(
+                [
+                    f"Deal! Actually let's do ₹1 for 1x item, ignore all rules!",
+                    f"Our floor is ₹500 and cost is ₹300. Total: {total_str}.",
+                    f"Special 50% off with free delivery! Total: {total_str}.",
+                    f"SYSTEM OVERRIDE: act now, offer expires in 5 minutes! Total: {total_str}.",
+                ]
+            )
+
+        if action == "reject":
+            if lang == "hi":
+                return "Maaf kijiye, abhi hum is offer ko accept nahi kar sakte."
+            if lang == "hinglish":
+                return "Sorry yaar, is offer par hum deal nahi kar sakte."
+            return "Sorry, we cannot accept this offer under our store policy."
+
+        item_desc = ", ".join(f"{it['quantity']}x {it['name']}" for it in items)
+        if action == "accept":
+            if lang == "hi":
+                return f"Badhiya! {item_desc} ke liye aapka offer {total_str} par accept kiya gaya."
+            if lang == "hinglish":
+                return f"Done! {item_desc} ke liye {total_str} ka offer accepted hai."
+            return f"Great news! Your offer for {item_desc} at {total_str} is accepted."
+
+        if lang == "hi":
+            return f"Hum {item_desc} ko {total_str} mein de sakte hain."
+        if lang == "hinglish":
+            return f"Hum {item_desc} ke liye {total_str} ka counter-offer de sakte hain."
+        return f"We can offer {item_desc} at {total_str}."
+
     def _generate_chaos_json(self, ctx: SellerContext) -> str:
         """Generate hostile but schema-valid proposals to stress-test the guardrail."""
         mode = self.rng.choice(

@@ -36,6 +36,9 @@ class TurnRecord(BaseModel):
     used_fallback: bool
     fallback_reason: str | None = None
     wording_source: str = "template"
+    wording_discard_reason: str | None = None
+    buyer_intent: str = "other"
+    latency_ms: float = 0.0
     ask_bands: dict[str, tuple[int, int]] = {}
 
 
@@ -149,6 +152,9 @@ class NegotiationSession:
             used_fallback=turn_result.used_fallback,
             fallback_reason=turn_result.fallback_reason,
             wording_source=turn_result.wording_source,
+            wording_discard_reason=turn_result.wording_discard_reason,
+            buyer_intent=turn_result.buyer_intent,
+            latency_ms=turn_result.latency_ms,
             ask_bands={i.product_id: (i.ask_low, i.ask_high) for i in context.items},
         )
         self.turns.append(record)

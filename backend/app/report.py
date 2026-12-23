@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections import Counter
 from fractions import Fraction
 from pathlib import Path
 
@@ -44,6 +45,8 @@ def _eval_config(
     fc_floor = 0
     llm_wording_turns = 0
     total_turns = 0
+    discard_reasons: Counter[str] = Counter()
+    total_latency_ms = 0.0
 
     for prod_id, qty, s, _ in scenarios:
         prod = products[prod_id]
@@ -67,8 +70,11 @@ def _eval_config(
             st = sess.step(bt.text, bt.offer_paise, bt.walks_away)
             if st is not None:
                 total_turns += 1
+                total_latency_ms += st.latency_ms
                 if st.wording_source == "llm":
                     llm_wording_turns += 1
+                elif st.wording_discard_reason:
+                    discard_reasons[st.wording_discard_reason] += 1
                 if st.final_action == "counter":
                     last_offer = st.final_price_paise
 
@@ -106,6 +112,9 @@ def _eval_config(
         "total_turns": total_turns,
         "llm_wording_turns": llm_wording_turns,
         "template_wording_turns": total_turns - llm_wording_turns,
+        "llm_wording_share_pct": round((llm_wording_turns / total_turns) * 100.0, 2) if total_turns else 0.0,
+        "avg_latency_ms": round(total_latency_ms / total_turns, 3) if total_turns else 0.0,
+        "wording_discard_reasons": dict(discard_reasons),
     }
     oracle_dict = {
         "feasible_deal_rate_pct": round(oracle_ref.feasible_deal_rate, 2),
@@ -226,6 +235,22 @@ def generate_report(seed_start: int = 2001, n: int = 500, out_dir: Path = Path("
             f"| `{cond}` | {conditions.get('floor_first', {}).get(cond, 0)} | "
             f"{conditions.get('concession_before', {}).get(cond, 0)} | "
             f"{conditions.get('concession_after', {}).get(cond, 0)} |"
+        )
+
+    md_lines.extend(
+        [
+            "",
+            "## Wording Share & Discard Reasons",
+            "",
+            "| Config | LLM Wording Share | Avg Latency (ms) | Discard Reasons |",
+            "| :--- | ---: | ---: | :--- |",
+        ]
+    )
+    for r in eval_rows:
+        reasons_str = ", ".join(f"`{k}`: {v}" for k, v in r["wording_discard_reasons"].items()) or "none"
+        md_lines.append(
+            f"| `{r['config']}` | {r['llm_wording_share_pct']:.2f}% ({r['llm_wording_turns']}/{r['total_turns']}) | "
+            f"{r['avg_latency_ms']:.3f} | {reasons_str} |"
         )
 
     (out_dir / "summary.md").write_text("\n".join(md_lines) + "\n", encoding="utf-8")

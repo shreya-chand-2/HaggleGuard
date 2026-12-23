@@ -142,6 +142,21 @@ class BaseLLMClient(ABC):
     def _generate_raw_json(self, system_prompt: str, user_payload: str) -> str:
         """Return a raw JSON string from the underlying model."""
 
+    def draft_wording(self, system_prompt: str, user_payload: str) -> str:
+        """Ask the LLM to draft buyer-facing wording as plain text (raises LLMError on failure)."""
+        try:
+            raw = self._generate_raw_json(system_prompt, user_payload)
+        except ValidationError as exc:
+            raise LLMBadResponseError(f"Wording generation failed validation: {exc}") from exc
+        cleaned = extract_json_text(raw)
+        try:
+            parsed = json.loads(cleaned)
+            if isinstance(parsed, dict) and "message" in parsed:
+                return str(parsed["message"])
+        except json.JSONDecodeError:
+            pass
+        return cleaned
+
     def propose_offer(
         self,
         context: SellerContext,

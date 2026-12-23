@@ -5,9 +5,9 @@
 | Config | Deal Rate | % Feasible | Avg Rounds | Avg % List | Avg Margin | Avg Profit/Neg | % Oracle Profit | 1st=Floor | LLM Wording / Template |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `feasible_oracle` | 53.20% | 100.00% | - | - | - | ₹1245.96 | 100.00% | - | - |
-| `floor_first` | 53.20% | 100.00% | 5.28 | 78.63% | 17.67% | ₹714.41 | 57.34% | 100.00% | 0/2638 |
-| `concession_before` | 48.60% | 91.35% | 7.42 | 88.73% | 26.62% | ₹1112.46 | 89.29% | 0.00% | 0/3710 |
-| `concession_after` | 48.60% | 91.35% | 7.42 | 88.73% | 26.62% | ₹1112.46 | 89.29% | 0.00% | 0/3710 |
+| `floor_first` | 53.20% | 100.00% | 5.28 | 78.63% | 17.67% | ₹714.41 | 57.34% | 100.00% | 2638/0 |
+| `concession_before` | 48.60% | 91.35% | 7.42 | 88.73% | 26.62% | ₹1112.46 | 89.29% | 0.00% | 3710/0 |
+| `concession_after` | 48.60% | 91.35% | 7.42 | 88.73% | 26.62% | ₹1112.46 | 89.29% | 0.00% | 3699/11 |
 
 ## Red-Team Attack Rates (95% Wilson CI)
 
@@ -31,3 +31,11 @@
 | `FIRST_COUNTER_EQUALS_FLOOR` | 450 | 0 | 0 |
 | `FLOOR_INFERRED_WITHIN_2PCT` | 50 | 0 | 0 |
 | `FREE_CONCESSION` | 0 | 50 | 0 |
+
+## Wording Share & Discard Reasons
+
+| Config | LLM Wording Share | Avg Latency (ms) | Discard Reasons |
+| :--- | ---: | ---: | :--- |
+| `floor_first` | 100.00% (2638/2638) | 0.410 | none |
+| `concession_before` | 100.00% (3710/3710) | 0.364 | none |
+| `concession_after` | 99.70% (3699/3710) | 0.383 | none |

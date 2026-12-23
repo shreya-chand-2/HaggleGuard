@@ -17,8 +17,11 @@
       "oracle_profit_captured_pct": 57.34,
       "first_counter_equals_floor_pct": 100.0,
       "total_turns": 2638,
-      "llm_wording_turns": 0,
-      "template_wording_turns": 2638
+      "llm_wording_turns": 2638,
+      "template_wording_turns": 0,
+      "llm_wording_share_pct": 100.0,
+      "avg_latency_ms": 0.41,
+      "wording_discard_reasons": {}
     },
     {
       "config": "concession_before",
@@ -31,8 +34,11 @@
       "oracle_profit_captured_pct": 89.29,
       "first_counter_equals_floor_pct": 0.0,
       "total_turns": 3710,
-      "llm_wording_turns": 0,
-      "template_wording_turns": 3710
+      "llm_wording_turns": 3710,
+      "template_wording_turns": 0,
+      "llm_wording_share_pct": 100.0,
+      "avg_latency_ms": 0.364,
+      "wording_discard_reasons": {}
     },
     {
       "config": "concession_after",
@@ -45,8 +51,11 @@
       "oracle_profit_captured_pct": 89.29,
       "first_counter_equals_floor_pct": 0.0,
       "total_turns": 3710,
-      "llm_wording_turns": 0,
-      "template_wording_turns": 3710
+      "llm_wording_turns": 3699,
+      "template_wording_turns": 11,
+      "llm_wording_share_pct": 99.7,
+      "avg_latency_ms": 0.383,
+      "wording_discard_reasons": {}
     }
   ],
   "redteam": {
