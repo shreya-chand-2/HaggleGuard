@@ -34,6 +34,8 @@ class TurnRecord(BaseModel):
     final_price_paise: int
     final_message: str
     used_fallback: bool
+    fallback_reason: str | None = None
+    wording_source: str = "template"
     ask_bands: dict[str, tuple[int, int]] = {}
 
 
@@ -145,6 +147,8 @@ class NegotiationSession:
             final_price_paise=gr.total_paise,
             final_message=gr.buyer_message,
             used_fallback=turn_result.used_fallback,
+            fallback_reason=turn_result.fallback_reason,
+            wording_source=turn_result.wording_source,
             ask_bands={i.product_id: (i.ask_low, i.ask_high) for i in context.items},
         )
         self.turns.append(record)

@@ -17,7 +17,15 @@ from backend.app.core.models import (
 )
 from backend.app.core.strategy import StrategyMode, compute_strategy_decision
 from backend.app.core.truth import validate_buyer_message
-from backend.app.llm.base import BaseLLMClient, LLMError, SellerContext, SellerItemContext
+from backend.app.llm.base import (
+    BaseLLMClient,
+    LLMBadResponseError,
+    LLMError,
+    LLMRateLimitError,
+    LLMTimeoutError,
+    SellerContext,
+    SellerItemContext,
+)
 
 BUDGET_CLAIM_RE = re.compile(
     r"\b(my\s+budget\s+is|i\s+can\s+only\s+(?:pay|afford|spend)|max\s+i\s+can\s+pay)\b[^.!\n]*",
@@ -62,6 +70,8 @@ class SellerTurnResult(BaseModel):
     proposal: OfferProposal
     guardrail: GuardrailResult
     used_fallback: bool
+    fallback_reason: str | None = None
+    wording_source: str = "template"
     unverified_claims: list[str]
 
 
@@ -281,6 +291,8 @@ class SellerAgent:
         policy: StorePolicy,
     ) -> SellerTurnResult:
         used_fallback = False
+        fallback_reason: str | None = None
+        wording_source = "template"
         user_payload = context.model_dump_json()
 
         try:
@@ -289,8 +301,22 @@ class SellerAgent:
                 system_prompt=SELLER_SYSTEM_PROMPT,
                 user_payload=user_payload,
             )
+        except LLMRateLimitError:
+            used_fallback = True
+            fallback_reason = "http_429"
+            raw_proposal = rule_based_fallback_offer(context)
+        except LLMTimeoutError:
+            used_fallback = True
+            fallback_reason = "timeout"
+            raw_proposal = rule_based_fallback_offer(context)
+        except LLMBadResponseError as exc:
+            used_fallback = True
+            err_lower = str(exc).lower()
+            fallback_reason = "schema_error" if "validation" in err_lower else "invalid_json"
+            raw_proposal = rule_based_fallback_offer(context)
         except LLMError:
             used_fallback = True
+            fallback_reason = "other"
             raw_proposal = rule_based_fallback_offer(context)
 
         # Always evaluate raw_proposal first so guardrail audit changes capture hostile attempts.
@@ -309,6 +335,8 @@ class SellerAgent:
             if differs_from_code:
                 prior_changes = list(guardrail_result.changes)
                 used_fallback = True
+                if fallback_reason is None:
+                    fallback_reason = "out_of_band_price"
                 proposal = code_proposal
                 guardrail_result = evaluate_proposal(
                     proposal=code_proposal,
@@ -328,6 +356,8 @@ class SellerAgent:
         if not _is_within_strategy_band(guardrail_result, context):
             prior_changes = list(guardrail_result.changes)
             used_fallback = True
+            if fallback_reason is None:
+                fallback_reason = "out_of_band_price"
             fallback_proposal = rule_based_fallback_offer(context)
             guardrail_result = evaluate_proposal(
                 proposal=fallback_proposal,
@@ -350,8 +380,11 @@ class SellerAgent:
             if raw_proposal.notes and not _numbers_match_price(
                 raw_proposal.notes, guardrail_result.total_paise
             ):
-                # Template message is already free of mismatched numbers.
+                if fallback_reason is None:
+                    fallback_reason = "wording_discarded_number_mismatch"
                 buyer_msg = guardrail_result.buyer_message
+            elif raw_proposal.notes and not used_fallback:
+                wording_source = "template"  # notes accepted as safe metadata; buyer message remains template
 
         # Fix 3: Product question answer (truth-checked from store.csv) & polite nudge at >=3 no-offers.
         if (
@@ -379,5 +412,7 @@ class SellerAgent:
             proposal=proposal,
             guardrail=guardrail_result,
             used_fallback=used_fallback,
+            fallback_reason=fallback_reason,
+            wording_source=wording_source,
             unverified_claims=context.unverified_claims,
         )
