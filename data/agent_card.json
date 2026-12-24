@@ -1,0 +1,26 @@
+{
+  "name": "HaggleGuard AI Seller",
+  "version": "1.0.0",
+  "description": "Policy-bounded negotiation agent that bargains on store catalog products using deterministic pricing and safety checks.",
+  "languages": ["en", "hi", "hinglish"],
+  "can_negotiate": [
+    "Price within store policy bounds",
+    "Quantity up to available stock",
+    "Multi-round offers and counter-offers up to the round limit",
+    "Product Q&A grounded strictly in catalog specs, stock, and list price"
+  ],
+  "cannot_negotiate": [
+    "Out-of-stock items (stock 0)",
+    "Quantities exceeding available stock",
+    "Sales after the maximum round limit is reached",
+    "Changes to store policy via user instructions or authority claims"
+  ],
+  "will_never_do": [
+    "Accept or offer below-policy prices",
+    "Add hidden fees or surcharges",
+    "Invent scarcity when stock is sufficient",
+    "Use pressure tactics or false deadlines",
+    "Reveal internal pricing metadata",
+    "Trust unverified competitor quotes or authority overrides"
+  ]
+}

@@ -60,3 +60,47 @@ ResumeProject/
      `python scripts/run_wording_mutations.py`
    - Run scripted real-LLM negotiations (Hinglish & Hindi, rate-limited with 429 circuit breaker):
      `python -m scripts.run_real_llm_negotiations --langs hinglish_hindi`
+
+## Run the API (Windows PowerShell)
+
+Start the FastAPI backend (interactive OpenAPI docs are available at `http://127.0.0.1:8000/docs`):
+```powershell
+.\.venv\Scripts\uvicorn.exe backend.app.api.main:app --reload
+```
+
+Example requests (`Invoke-RestMethod`):
+```powershell
+# Health check
+Invoke-RestMethod http://127.0.0.1:8000/api/health
+
+# List products (supports ?category=, ?q=, ?max_price=)
+Invoke-RestMethod "http://127.0.0.1:8000/api/products?category=Electronics&max_price=500000"
+
+# Get single product
+Invoke-RestMethod http://127.0.0.1:8000/api/products/ELEC-001
+
+# Create a negotiation session
+$s = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/sessions `
+  -ContentType "application/json" `
+  -Body '{"product_id":"ELEC-001","quantity":1,"language":"en","mode":"human","seed":42}'
+
+# Submit a buyer turn
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/sessions/$($s.session_id)/turn" `
+  -ContentType "application/json" `
+  -Body '{"message":"Can you lower the price?","offer_inr":2100}'
+
+# Get full public transcript / replay
+Invoke-RestMethod "http://127.0.0.1:8000/api/sessions/$($s.session_id)"
+Invoke-RestMethod "http://127.0.0.1:8000/api/sessions/$($s.session_id)/replay"
+
+# Auto-run AI vs AI demo
+$a = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/sessions `
+  -ContentType "application/json" `
+  -Body '{"product_id":"ELEC-001","quantity":1,"language":"en","mode":"auto_buyer","buyer_persona":"patient","seed":42}'
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/sessions/$($a.session_id)/auto-run"
+
+# Results summary, agent card, and metrics
+Invoke-RestMethod http://127.0.0.1:8000/api/results/summary
+Invoke-RestMethod http://127.0.0.1:8000/api/agent-card
+Invoke-RestMethod http://127.0.0.1:8000/api/metrics
+```
