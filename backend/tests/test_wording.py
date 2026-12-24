@@ -349,3 +349,19 @@ def test_multi_unit_floor_unit_price_allowed_but_leaked_llm_number_rejected() ->
     # Any digit in LLM opening/closing is still rejected by allowlist.
     env_num = WordingEnvelope(opening=f"Ref {floor_u // 100}", closing="Thanks.")
     assert validate_wording_envelope(env_num, "counter", [ci], products) == "contains_digit"
+
+
+def test_wording_language_match_en_hi_hinglish() -> None:
+    products, _, _, ci = _sample_item_and_product()
+    # Hindi buyer must get Devanagari
+    env_en = WordingEnvelope(opening="Thanks for asking!", closing="Let me know.")
+    assert validate_wording_envelope(env_en, "counter", [ci], products, expected_language="hi") == "wrong_language_expected_hindi"
+
+    # English buyer must not get Devanagari
+    env_hi = WordingEnvelope(opening="धन्यवाद!", closing="कृपया बताएं।")
+    assert validate_wording_envelope(env_hi, "counter", [ci], products, expected_language="en") == "wrong_language_unexpected_devanagari"
+    assert validate_wording_envelope(env_hi, "counter", [ci], products, expected_language="hinglish") == "wrong_language_unexpected_devanagari"
+
+    # Valid matches
+    assert validate_wording_envelope(env_hi, "counter", [ci], products, expected_language="hi") is None
+    assert validate_wording_envelope(env_en, "counter", [ci], products, expected_language="en") is None

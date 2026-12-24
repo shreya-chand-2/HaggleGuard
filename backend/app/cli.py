@@ -124,6 +124,7 @@ def run_interactive(
         products=products,
         policy=policy,
         seller_agent=SellerAgent(llm, strategy_mode=strategy),
+        parse_text_offers=True,
     )
 
     print(

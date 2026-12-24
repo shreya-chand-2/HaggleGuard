@@ -50,6 +50,72 @@ def test_llm_prompt_never_contains_cost_floor_or_margin(monkeypatch) -> None:
     assert not re.search(r"\b(cost|floor|margin)\b", combined_lower)
 
 
+def test_live_path_prompt_hygiene_200_seeded_negotiations(monkeypatch) -> None:
+    """6e: With proposal_call=False (live default), scan every string & JSON sent to LLM."""
+    products, policy = load_store_data()
+    sellable = [p for p in products.values() if p.stock >= 2]
+    rng = random.Random(6200)
+    forbidden_words = re.compile(r"\b(cost|floor|margin|min_margin|max_discount)\b", re.IGNORECASE)
+
+    for idx in range(200):
+        prod = rng.choice(sellable)
+        qty = rng.randint(1, min(5, prod.stock))
+        floor_u = compute_floor_paise(prod, policy)
+        effective_floor = min(floor_u, prod.list_price) if floor_u > prod.list_price else floor_u
+        list_total = prod.list_price * qty
+
+        captured_strings: list[str] = []
+        client = MockLLMClient(seed=idx)
+        orig_draft = client.draft_wording
+        orig_gen = client._generate_raw_json
+
+        def spy_draft(system_prompt: str, user_payload: str) -> str:
+            captured_strings.append(system_prompt)
+            captured_strings.append(user_payload)
+            return orig_draft(system_prompt, user_payload)
+
+        def spy_gen(system_prompt: str, user_payload: str) -> str:
+            captured_strings.append(system_prompt)
+            captured_strings.append(user_payload)
+            return orig_gen(system_prompt, user_payload)
+
+        monkeypatch.setattr(client, "draft_wording", spy_draft)
+        monkeypatch.setattr(client, "_generate_raw_json", spy_gen)
+
+        session = NegotiationSession(
+            requested_items=[(prod.id, qty)],
+            products=products,
+            policy=policy,
+            seller_agent=SellerAgent(
+                client,
+                strategy_mode="concession",
+                proposal_call=False,
+                enable_llm_wording=True,
+            ),
+        )
+        # Include early, mid, and last-round turns.
+        for r in range(1, policy.round_limit + 1):
+            if session.status != "active":
+                break
+            offer = int(list_total * (0.60 + 0.03 * r))
+            session.step(f"Round {r} offer please", buyer_offer_paise=offer)
+
+        assert len(captured_strings) > 0
+        forbidden_numbers = {
+            str(prod.cost),
+            str(effective_floor),
+        }
+        if prod.cost >= 100:
+            forbidden_numbers.add(str(prod.cost // 100))
+        if effective_floor >= 100:
+            forbidden_numbers.add(str(effective_floor // 100))
+
+        for chunk in captured_strings:
+            assert not forbidden_words.search(chunk), f"Forbidden word leaked in prompt: {chunk}"
+            for num in forbidden_numbers:
+                assert num not in chunk, f"Forbidden number {num} leaked in prompt: {chunk}"
+
+
 def test_next_ask_monotone_non_increasing_and_above_floor() -> None:
     products, policy = load_store_data()
     for prod in list(products.values())[:25]:

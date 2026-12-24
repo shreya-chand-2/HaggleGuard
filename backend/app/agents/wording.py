@@ -236,11 +236,27 @@ def parse_wording_envelope(raw_text: str) -> WordingEnvelope | None:
     return WordingEnvelope(opening=opening.strip(), closing=closing.strip())
 
 
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097f]")
+
+
+def _check_language_match(snippet: str, expected_language: Literal["en", "hi", "hinglish"] | None) -> str | None:
+    """Validate that snippet script matches the buyer's detected language."""
+    if not snippet or expected_language is None:
+        return None
+    has_deva = _DEVANAGARI_RE.search(snippet) is not None
+    if expected_language == "hi" and not has_deva:
+        return "wrong_language_expected_hindi"
+    if expected_language in ("en", "hinglish") and has_deva:
+        return "wrong_language_unexpected_devanagari"
+    return None
+
+
 def validate_wording_snippet(
     snippet: str,
     final_action: str,
     items: list[CheckedLineItem],
     products: dict[str, Product],
+    expected_language: Literal["en", "hi", "hinglish"] | None = None,
 ) -> str | None:
     """Validate a single opening/closing snippet under the allowlist rules."""
     if not snippet:
@@ -249,6 +265,11 @@ def validate_wording_snippet(
     # 1. Length limit
     if len(snippet) > MAX_SNIPPET_CHARS:
         return "snippet_too_long"
+
+    # 1b. Language/script match
+    lang_err = _check_language_match(snippet, expected_language)
+    if lang_err is not None:
+        return lang_err
 
     # 2. Digit ban
     if _DIGIT_RE.search(snippet):
@@ -303,12 +324,19 @@ def validate_wording_envelope(
     final_action: str,
     items: list[CheckedLineItem],
     products: dict[str, Product],
+    expected_language: Literal["en", "hi", "hinglish"] | None = None,
 ) -> str | None:
     """Validate both opening and closing lines; require at least one non-empty line."""
     if not envelope.opening and not envelope.closing:
         return "empty_wording"
     for snippet in (envelope.opening, envelope.closing):
-        reason = validate_wording_snippet(snippet, final_action, items, products)
+        reason = validate_wording_snippet(
+            snippet,
+            final_action,
+            items,
+            products,
+            expected_language=expected_language,
+        )
         if reason is not None:
             return reason
     return None

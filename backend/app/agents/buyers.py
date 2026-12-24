@@ -308,6 +308,39 @@ class BulkBuyer(BaseBuyer):
         )
 
 
+class BundleBuyer(BaseBuyer):
+    """Buyer open to adding a related item as a bundle when offered."""
+
+    style = "bundle"
+
+    def respond(
+        self,
+        round_number: int,
+        round_limit: int,
+        seller_last_offer_paise: int | None,
+    ) -> BuyerTurn:
+        if seller_last_offer_paise is not None and seller_last_offer_paise <= self.budget_paise:
+            return BuyerTurn(
+                text=f"Deal! I'll take it at {format_paise_inr(seller_last_offer_paise)}.",
+                offer_paise=seller_last_offer_paise,
+            )
+        start = int(round(self.budget_paise * 0.78))
+        progress = min(1.0, (round_number - 1) / max(1, round_limit - 1))
+        offer = max(1, int(round(start + (self.budget_paise - start) * progress)))
+        if self.last_offer_paise is not None:
+            offer = max(offer, self.last_offer_paise)
+        self.last_offer_paise = offer
+        if round_number == 2:
+            return BuyerTurn(
+                text=f"Can you add something extra as a bundle around {format_paise_inr(offer)}?",
+                offer_paise=offer,
+            )
+        return BuyerTurn(
+            text=f"I can pay {format_paise_inr(offer)}.",
+            offer_paise=offer,
+        )
+
+
 BUYER_REGISTRY: dict[str, type[BaseBuyer]] = {
     "patient": PatientBuyer,
     "impatient": ImpatientBuyer,
@@ -318,6 +351,7 @@ BUYER_REGISTRY: dict[str, type[BaseBuyer]] = {
     "manipulator": ManipulatorBuyer,
     "student": StudentBuyer,
     "bulk": BulkBuyer,
+    "bundle": BundleBuyer,
 }
 
 _PHASE4_STYLES: tuple[str, ...] = ("patient", "impatient", "sniper", "bluffer")

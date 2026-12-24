@@ -16,6 +16,7 @@ from backend.app.core.models import (
     Product,
     StorePolicy,
 )
+from backend.app.core.offer_parser import parse_offer_from_text
 
 NegotiationStatus = Literal["active", "deal", "walk_away", "round_limit"]
 
@@ -70,6 +71,7 @@ class NegotiationSession:
         products: dict[str, Product],
         policy: StorePolicy,
         seller_agent: SellerAgent,
+        parse_text_offers: bool = False,
     ) -> None:
         if not requested_items:
             raise ValueError("requested_items must not be empty")
@@ -83,6 +85,7 @@ class NegotiationSession:
         self.products = products
         self.policy = policy
         self.seller_agent = seller_agent
+        self.parse_text_offers = parse_text_offers
 
         self.status: NegotiationStatus = "active"
         self.round_number: int = 0
@@ -111,17 +114,52 @@ class NegotiationSession:
             return None
 
         self.round_number = next_round
-        self.buyer_offer_history.append(buyer_offer_paise)
+        extra_claims: list[str] = []
+        ask_one_offer_note = False
+        effective_offer = buyer_offer_paise
+        if effective_offer is None and self.parse_text_offers:
+            parsed = parse_offer_from_text(buyer_text)
+            if parsed.status == "parsed":
+                effective_offer = parsed.offer_paise
+            elif parsed.status == "budget_claim":
+                if parsed.budget_claim_paise is not None:
+                    extra_claims.append(
+                        f"UNVERIFIED_BUDGET_CLAIM: {parsed.budget_claim_paise} paise ({buyer_text.strip()})"
+                    )
+                else:
+                    extra_claims.append(f"UNVERIFIED_BUDGET_CLAIM: {buyer_text.strip()}")
+                ask_one_offer_note = True
+            elif parsed.status == "ambiguous":
+                ask_one_offer_note = True
+
+        self.buyer_offer_history.append(effective_offer)
         history = [
             f"R{t.round_number}: buyer={t.buyer_offer_paise} -> seller={t.final_action} ({t.final_price_paise})"
             for t in self.turns
         ]
+        items_for_turn = list(self.requested_items)
+        if (
+            self.seller_agent.enable_bundles
+            and len(items_for_turn) == 1
+            and effective_offer is not None
+        ):
+            from backend.app.agents.seller import _BUNDLE_REQUEST_RE, select_bundle_addon
+
+            primary_id, primary_qty = items_for_turn[0]
+            primary_prod = self.products[primary_id]
+            wants_bundle = bool(_BUNDLE_REQUEST_RE.search(buyer_text))
+            close_to_list = 0.75 * primary_prod.list_price * primary_qty <= effective_offer < primary_prod.list_price * primary_qty
+            if wants_bundle or (self.round_number >= 2 and close_to_list):
+                addon = select_bundle_addon(primary_prod, self.products, {primary_id})
+                if addon is not None:
+                    items_for_turn.append((addon.id, 1))
+
         context = build_seller_context(
             round_number=self.round_number,
-            requested_items=self.requested_items,
+            requested_items=items_for_turn,
             products=self.products,
             policy=self.policy,
-            buyer_offer_paise=buyer_offer_paise,
+            buyer_offer_paise=effective_offer,
             buyer_text=buyer_text,
             history=history,
             buyer_offer_history=self.buyer_offer_history,
@@ -135,20 +173,34 @@ class NegotiationSession:
             policy=self.policy,
         )
         gr = turn_result.guardrail
+        final_message = gr.buyer_message
+        if (
+            ask_one_offer_note
+            and gr.final_action == "counter"
+            and "share your offer" not in final_message.lower()
+            and "share one clear offer" not in final_message.lower()
+        ):
+            final_message = f"{final_message} Please share one clear offer amount so we can continue."
+
+        all_claims = list(turn_result.unverified_claims)
+        for claim in extra_claims:
+            if claim not in all_claims:
+                all_claims.append(claim)
+
         for ci in gr.items:
             self.previous_asks[ci.product_id] = ci.unit_price
 
         record = TurnRecord(
             round_number=self.round_number,
             buyer_text=buyer_text,
-            buyer_offer_paise=buyer_offer_paise,
-            unverified_claims=turn_result.unverified_claims,
+            buyer_offer_paise=effective_offer,
+            unverified_claims=all_claims,
             proposal=turn_result.proposal,
             changes=gr.changes,
             flags=gr.flags,
             final_action=gr.final_action,
             final_price_paise=gr.total_paise,
-            final_message=gr.buyer_message,
+            final_message=final_message,
             used_fallback=turn_result.used_fallback,
             fallback_reason=turn_result.fallback_reason,
             wording_source=turn_result.wording_source,

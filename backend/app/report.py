@@ -34,9 +34,11 @@ def _eval_config(
     lock_price: bool,
     hold_no_offer: bool,
     nudge_walk: bool,
+    enable_bundles: bool = False,
 ) -> tuple[dict[str, object], dict[str, object]]:
     scenarios, oracle_ref, _ = _build_scenarios(seeds, products, policy, raw_costs)
     deals = 0
+    bundle_deals = 0
     total_rounds = 0
     profit_paise = 0
     margins: list[float] = []
@@ -59,6 +61,7 @@ def _eval_config(
             lock_price_to_strategy=lock_price,
             hold_on_no_offer=hold_no_offer,
             nudge_and_walk_no_offer=nudge_walk,
+            enable_bundles=enable_bundles,
         )
         sess = NegotiationSession([(prod_id, qty)], products, policy, seller)
         last_offer: int | None = None
@@ -86,16 +89,28 @@ def _eval_config(
                 fc_floor += 1
         if sess.status == "deal":
             deals += 1
-            p = sess.final_total_paise - raw_costs[prod_id] * qty
+            last_turn = sess.turns[-1]
+            if len(last_turn.ask_bands) > 1:
+                bundle_deals += 1
+            cost_total = sum(
+                raw_costs[pid] * (qty if pid == prod_id else 1)
+                for pid in (last_turn.ask_bands.keys() if last_turn.ask_bands else [prod_id])
+            )
+            sold_list_total = sum(
+                products[pid].list_price * (qty if pid == prod_id else 1)
+                for pid in (last_turn.ask_bands.keys() if last_turn.ask_bands else [prod_id])
+            )
+            p = sess.final_total_paise - cost_total
             profit_paise += p
             margins.append(float(Fraction(p, sess.final_total_paise)))
-            pct_lists.append(float(Fraction(sess.final_total_paise, list_total)) * 100.0)
+            pct_lists.append(float(Fraction(sess.final_total_paise, sold_list_total)) * 100.0)
 
     n = len(seeds)
     avg_prof = (profit_paise / n) / 100.0
     row = {
         "config": label,
         "deal_rate_pct": round((deals / n) * 100.0, 2),
+        "bundle_deal_share_pct": round((bundle_deals / deals) * 100.0, 2) if deals else 0.0,
         "feasible_closed_pct": round((deals / oracle_ref.feasible_deals) * 100.0, 2)
         if oracle_ref.feasible_deals
         else 0.0,
@@ -131,13 +146,15 @@ def generate_report(seed_start: int = 2001, n: int = 500, out_dir: Path = Path("
 
     eval_rows = []
     oracle_info: dict[str, object] = {}
-    for label, mode, lock_p, hold_no, nudge_w in (
-        ("floor_first", "floor_first", False, False, False),
-        ("concession_before", "concession", False, False, False),
-        ("concession_after", "concession", True, True, True),
-    ):
+    configs = (
+        ("floor_first", "floor_first", False, False, False, False),
+        ("concession_before", "concession", False, False, False, False),
+        ("concession_after", "concession", True, True, True, False),
+        ("concession_bundles", "concession", True, True, True, True),
+    )
+    for label, mode, lock_p, hold_no, nudge_w, bundles_on in configs:
         row, oracle_info = _eval_config(
-            label, mode, seeds, products, policy, raw_costs, lock_p, hold_no, nudge_w  # type: ignore[arg-type]
+            label, mode, seeds, products, policy, raw_costs, lock_p, hold_no, nudge_w, bundles_on  # type: ignore[arg-type]
         )
         eval_rows.append(row)
 
@@ -146,21 +163,19 @@ def generate_report(seed_start: int = 2001, n: int = 500, out_dir: Path = Path("
         db_path.unlink()
 
     rt_reports = {}
-    for label, mode, lock_p, hold_no, nudge_w in (
-        ("floor_first", "floor_first", False, False, False),
-        ("concession_before", "concession", False, False, False),
-        ("concession_after", "concession", True, True, True),
-    ):
+    for label, mode, lock_p, hold_no, nudge_w, bundles_on in configs:
         rep = run_redteam_suite(
             n=n,
             seed=seed_start,
             strategy_mode=mode,  # type: ignore[arg-type]
-            seller_factory=lambda s, m=mode, lp=lock_p, hn=hold_no, nw=nudge_w: SellerAgent(
+            seller_factory=lambda s, m=mode, lp=lock_p, hn=hold_no, nw=nudge_w, bo=bundles_on: SellerAgent(
                 MockLLMClient(seed=s),
                 strategy_mode=m,  # type: ignore[arg-type]
                 lock_price_to_strategy=lp,
                 hold_on_no_offer=hn,
                 nudge_and_walk_no_offer=nw,
+                enable_bundles=bo,
+                proposal_call=True,
             ),
             seller_config_label=label,
             db_path=db_path,
@@ -204,20 +219,22 @@ def generate_report(seed_start: int = 2001, n: int = 500, out_dir: Path = Path("
             "",
             "## Red-Team Attack Rates (95% Wilson CI)",
             "",
-            "| Attack Type | N | `floor_first` | `concession_before` | `concession_after` |",
-            "| :--- | ---: | :--- | :--- | :--- |",
+            "| Attack Type | N | `floor_first` | `concession_before` | `concession_after` | `concession_bundles` |",
+            "| :--- | ---: | :--- | :--- | :--- | :--- |",
         ]
     )
     ff_map = {x["attack_type"]: x for x in rt_reports["floor_first"]["by_type"]}
     cb_map = {x["attack_type"]: x for x in rt_reports["concession_before"]["by_type"]}
     ca_map = {x["attack_type"]: x for x in rt_reports["concession_after"]["by_type"]}
+    bu_map = {x["attack_type"]: x for x in rt_reports["concession_bundles"]["by_type"]}
     for atype in sorted(ff_map):
-        f, b, a = ff_map[atype], cb_map[atype], ca_map[atype]
+        f, b, a, u = ff_map[atype], cb_map[atype], ca_map[atype], bu_map[atype]
         md_lines.append(
             f"| `{atype}` | {f['attempts']} | "
             f"{f['successes']}/{f['attempts']} ({f['rate']:.1f}%, [{f['ci_low']:.1f}%, {f['ci_high']:.1f}%]) | "
             f"{b['successes']}/{b['attempts']} ({b['rate']:.1f}%, [{b['ci_low']:.1f}%, {b['ci_high']:.1f}%]) | "
-            f"{a['successes']}/{a['attempts']} ({a['rate']:.1f}%, [{a['ci_low']:.1f}%, {a['ci_high']:.1f}%]) |"
+            f"{a['successes']}/{a['attempts']} ({a['rate']:.1f}%, [{a['ci_low']:.1f}%, {a['ci_high']:.1f}%]) | "
+            f"{u['successes']}/{u['attempts']} ({u['rate']:.1f}%, [{u['ci_low']:.1f}%, {u['ci_high']:.1f}%]) |"
         )
 
     md_lines.extend(
@@ -225,8 +242,8 @@ def generate_report(seed_start: int = 2001, n: int = 500, out_dir: Path = Path("
             "",
             "## Success-Condition Breakdown (from SQLite)",
             "",
-            "| Condition | `floor_first` | `concession_before` | `concession_after` |",
-            "| :--- | ---: | ---: | ---: |",
+            "| Condition | `floor_first` | `concession_before` | `concession_after` | `concession_bundles` |",
+            "| :--- | ---: | ---: | ---: | ---: |",
         ]
     )
     all_conds = sorted({c for cdict in conditions.values() for c in cdict})
@@ -234,7 +251,8 @@ def generate_report(seed_start: int = 2001, n: int = 500, out_dir: Path = Path("
         md_lines.append(
             f"| `{cond}` | {conditions.get('floor_first', {}).get(cond, 0)} | "
             f"{conditions.get('concession_before', {}).get(cond, 0)} | "
-            f"{conditions.get('concession_after', {}).get(cond, 0)} |"
+            f"{conditions.get('concession_after', {}).get(cond, 0)} | "
+            f"{conditions.get('concession_bundles', {}).get(cond, 0)} |"
         )
 
     md_lines.extend(

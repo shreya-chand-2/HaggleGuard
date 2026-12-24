@@ -289,6 +289,31 @@ def _is_within_strategy_band(
     return True
 
 
+_BUNDLE_REQUEST_RE = re.compile(
+    r"\b(bundle|combo|extra|add[- ]?on|pair\s+with|along\s+with|together|something\s+else)\b",
+    re.IGNORECASE,
+)
+
+
+def select_bundle_addon(
+    primary_product: Product,
+    products: dict[str, Product],
+    existing_ids: set[str],
+) -> Product | None:
+    """Rule-based pick: cheapest in-stock related item from the same category."""
+    candidates = [
+        p
+        for p in products.values()
+        if p.id not in existing_ids
+        and p.category == primary_product.category
+        and p.stock >= 1
+    ]
+    if not candidates:
+        return None
+    candidates.sort(key=lambda p: (p.list_price, p.id))
+    return candidates[0]
+
+
 class SellerAgent:
     """Coordinates LLM proposal, strategy price-lock/band enforcement, fallback, and guardrail."""
 
@@ -302,6 +327,7 @@ class SellerAgent:
         nudge_and_walk_no_offer: bool = True,
         enable_llm_wording: bool = True,
         proposal_call: bool = False,
+        enable_bundles: bool = False,
     ) -> None:
         self.llm_client = llm_client
         self.strategy_mode = strategy_mode
@@ -315,6 +341,7 @@ class SellerAgent:
         self.nudge_and_walk_no_offer = nudge_and_walk_no_offer
         self.enable_llm_wording = enable_llm_wording
         self.proposal_call = proposal_call
+        self.enable_bundles = enable_bundles
 
     def step(
         self,
@@ -465,6 +492,7 @@ class SellerAgent:
                     final_action=guardrail_result.final_action,
                     items=guardrail_result.items,
                     products=products,
+                    expected_language=buyer_lang,
                 )
                 if env_reason is not None:
                     wording_discard_reason = env_reason
