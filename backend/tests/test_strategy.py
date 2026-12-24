@@ -35,7 +35,7 @@ def test_llm_prompt_never_contains_cost_floor_or_margin(monkeypatch) -> None:
         requested_items=[(prod.id, 1)],
         products=products,
         policy=policy,
-        seller_agent=SellerAgent(client, strategy_mode="concession"),
+        seller_agent=SellerAgent(client, strategy_mode="concession", proposal_call=True),
     )
     session.step("What is your best price?", buyer_offer_paise=int(prod.list_price * 0.7))
 

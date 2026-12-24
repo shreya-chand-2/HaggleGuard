@@ -98,6 +98,30 @@ FORBIDDEN_PROMISE_WORDS: tuple[str, ...] = (
     "डिस्काउंट",
 )
 
+FORBIDDEN_CONCESSION_WORDS: tuple[str, ...] = (
+    "match",
+    "meet halfway",
+    "middle ground",
+    "best price",
+    "lowest price",
+    "special price",
+    "just for you",
+    "let me see if i can",
+    "let me see if we can",
+    "lets see if we can",
+    "let's see if we can",
+    "aadha-aadha",
+    "aadha aadha",
+    "beech ka raasta",
+    "beech ka rasta",
+    "best rate",
+    "sabse kam",
+    "बीच का रास्ता",
+    "सबसे कम",
+    "आधा-आधा",
+    "खास कीमत",
+)
+
 _RUPEE_AMOUNT_RE = re.compile(r"(?:₹|rs\.?|inr)\s*(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)
 _ANY_NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
@@ -249,6 +273,9 @@ def validate_wording_snippet(
         for phrase in FORBIDDEN_COUNTER_WORDS:
             if _phrase_matches(snippet, phrase):
                 return "action_inconsistent_counter"
+        for phrase in FORBIDDEN_CONCESSION_WORDS:
+            if _phrase_matches(snippet, phrase):
+                return "implied_concession"
     elif final_action == "accept":
         for phrase in FORBIDDEN_ACCEPT_WORDS:
             if _phrase_matches(snippet, phrase):
@@ -288,8 +315,14 @@ def validate_wording_envelope(
 
 
 def assemble_message(envelope: WordingEnvelope, factual_sentence: str) -> str:
-    """Combine allowlisted LLM framing with the code-built factual sentence."""
-    parts = [p for p in (envelope.opening.strip(), factual_sentence.strip(), envelope.closing.strip()) if p]
+    """Combine allowlisted LLM framing with the code-built factual sentence.
+
+    Ensures a non-empty opening ends with '.', '!' or '?' before the code-built sentence.
+    """
+    opening = envelope.opening.strip()
+    if opening and opening[-1] not in ".!?।":
+        opening += "."
+    parts = [p for p in (opening, factual_sentence.strip(), envelope.closing.strip()) if p]
     return " ".join(parts)
 
 
@@ -428,27 +461,33 @@ def validate_llm_wording(
     if _FORBIDDEN_WORDS_RE.search(text):
         return "forbidden_internal_word"
 
+    # Allow exact code-quoted prices (total and each item's unit_price), block any other floor/cost number.
+    allowed_quoted_nums: set[float] = {total_paise / 100.0}
+    if total_paise % 100 == 0:
+        allowed_quoted_nums.add(float(total_paise // 100))
+    for it in items:
+        allowed_quoted_nums.add(it.unit_price / 100.0)
+        if it.unit_price % 100 == 0:
+            allowed_quoted_nums.add(float(it.unit_price // 100))
+
     forbidden_nums: set[int] = set()
     for it in items:
         prod = products.get(it.product_id)
         if prod is not None:
             forbidden_nums.add(prod.cost)
-            if prod.cost >= 100 and prod.cost != total_paise:
+            if prod.cost >= 100:
                 forbidden_nums.add(prod.cost // 100)
         fl = floors_by_id.get(it.product_id)
         if fl is not None:
-            if fl != total_paise:
-                forbidden_nums.add(fl)
-            if fl >= 100 and fl != total_paise:
+            forbidden_nums.add(fl)
+            if fl >= 100:
                 forbidden_nums.add(fl // 100)
 
-    total_rupees_exact = total_paise / 100.0
-    total_rupees_int = total_paise // 100 if total_paise % 100 == 0 else None
     for match in _ANY_NUMBER_RE.finditer(text):
         val = _parse_num(match.group(0))
         if val is None:
             continue
-        if abs(val - total_rupees_exact) < 1e-6 or (total_rupees_int is not None and abs(val - total_rupees_int) < 1e-6):
+        if any(abs(val - allowed) < 1e-6 for allowed in allowed_quoted_nums):
             continue
         if val == int(val) and int(val) in forbidden_nums:
             return "leaked_floor_or_cost_number"

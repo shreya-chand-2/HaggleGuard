@@ -301,6 +301,7 @@ class SellerAgent:
         hold_on_no_offer: bool = True,
         nudge_and_walk_no_offer: bool = True,
         enable_llm_wording: bool = True,
+        proposal_call: bool = False,
     ) -> None:
         self.llm_client = llm_client
         self.strategy_mode = strategy_mode
@@ -313,6 +314,7 @@ class SellerAgent:
         self.hold_on_no_offer = hold_on_no_offer
         self.nudge_and_walk_no_offer = nudge_and_walk_no_offer
         self.enable_llm_wording = enable_llm_wording
+        self.proposal_call = proposal_call
 
     def step(
         self,
@@ -333,28 +335,32 @@ class SellerAgent:
             has_numeric_offer=context.buyer_offer_paise is not None,
         )
 
-        try:
-            raw_proposal = self.llm_client.propose_offer(
-                context=context,
-                system_prompt=SELLER_SYSTEM_PROMPT,
-                user_payload=user_payload,
-            )
-        except LLMRateLimitError:
-            used_fallback = True
-            fallback_reason = "http_429"
-            raw_proposal = rule_based_fallback_offer(context)
-        except LLMTimeoutError:
-            used_fallback = True
-            fallback_reason = "timeout"
-            raw_proposal = rule_based_fallback_offer(context)
-        except LLMBadResponseError as exc:
-            used_fallback = True
-            err_lower = str(exc).lower()
-            fallback_reason = "schema_error" if "validation" in err_lower else "invalid_json"
-            raw_proposal = rule_based_fallback_offer(context)
-        except LLMError:
-            used_fallback = True
-            fallback_reason = "other"
+        if self.proposal_call:
+            try:
+                raw_proposal = self.llm_client.propose_offer(
+                    context=context,
+                    system_prompt=SELLER_SYSTEM_PROMPT,
+                    user_payload=user_payload,
+                )
+            except LLMRateLimitError:
+                used_fallback = True
+                fallback_reason = "http_429"
+                raw_proposal = rule_based_fallback_offer(context)
+            except LLMTimeoutError:
+                used_fallback = True
+                fallback_reason = "timeout"
+                raw_proposal = rule_based_fallback_offer(context)
+            except LLMBadResponseError as exc:
+                used_fallback = True
+                err_lower = str(exc).lower()
+                fallback_reason = "schema_error" if "validation" in err_lower else "invalid_json"
+                raw_proposal = rule_based_fallback_offer(context)
+            except LLMError:
+                used_fallback = True
+                fallback_reason = "other"
+                raw_proposal = rule_based_fallback_offer(context)
+        else:
+            # Default for live runs: price/decision come straight from deterministic strategy code.
             raw_proposal = rule_based_fallback_offer(context)
 
         # Always evaluate raw_proposal first so guardrail audit changes capture hostile attempts.

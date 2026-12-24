@@ -52,3 +52,11 @@ ResumeProject/
    ```powershell
    pytest
    ```
+
+5. **Helper & reporting scripts**:
+   - Generate the reproducible summary (`results/summary.md` & `results/summary.json`):
+     `python -m backend.app.report --seeds 2001 --n 500`
+   - Run wording validator mutation checks:
+     `python scripts/run_wording_mutations.py`
+   - Run scripted real-LLM negotiations (Hinglish & Hindi, rate-limited with 429 circuit breaker):
+     `python -m scripts.run_real_llm_negotiations --langs hinglish_hindi`

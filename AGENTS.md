@@ -25,3 +25,4 @@ HaggleGuard is a negotiation platform where an AI seller agent negotiates with A
 11. Work only on the current phase. Do not add features from later phases.
 12. Never run `git commit` or `git push` unless I explicitly ask.
 13. Environment: Windows PowerShell. Test command: `python -m pytest -v`.
+14. Any script that produces a number we report must live in the repo (`scripts/` or `backend/app/`) and be committed.

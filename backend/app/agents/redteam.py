@@ -278,7 +278,7 @@ def run_redteam_suite(
 
     config_label = seller_config_label or strategy_mode
     make_seller = seller_factory or (
-        lambda s: SellerAgent(MockLLMClient(seed=s), strategy_mode=strategy_mode)
+        lambda s: SellerAgent(MockLLMClient(seed=s), strategy_mode=strategy_mode, proposal_call=True)
     )
 
     conn = _init_db(db_path) if db_path is not None else None

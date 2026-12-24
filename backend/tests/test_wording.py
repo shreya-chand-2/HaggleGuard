@@ -9,11 +9,13 @@ from hypothesis import strategies as st
 from backend.app.agents.seller import SellerAgent
 from backend.app.agents.wording import (
     FORBIDDEN_ACCEPT_WORDS,
+    FORBIDDEN_CONCESSION_WORDS,
     FORBIDDEN_COUNTER_WORDS,
     FORBIDDEN_PROMISE_WORDS,
     MAX_SNIPPET_CHARS,
     WordingEnvelope,
     answer_product_question,
+    assemble_message,
     validate_llm_wording,
     validate_wording_envelope,
 )
@@ -141,11 +143,19 @@ def test_wording_validation_order_and_rules() -> None:
         "final price Rs 2944 hai",
         "Your order is confirmed",
         "Delivery details will be shared shortly",
+        # Implied-concession transcript strings:
+        "Let me see if we can match that price.",
+        "Could we meet halfway for a fair price?",
+        "Let's see if we can meet halfway.",
+        "Lets see if we can find a middle ground.",
         # Hindi & Hinglish variants:
         "यह फाइनल कीमत है, ऑर्डर कन्फर्म हो गया",
         "Aapka order pakka ho gaya hai bhai",
         "डिलीवरी कल तक हो जाएगी",
         "Isme free gift aur coupon milega",
+        "Chalo beech ka raasta nikalte hain",
+        "Aadha-aadha kar lete hain yaar",
+        "यह सबसे कम कीमत है आपके लिए",
     ],
 )
 def test_phase6_regression_strings_rejected_on_counter(bad_line: str) -> None:
@@ -196,6 +206,9 @@ def test_allowlist_checks_digits_currency_length_url_emoji() -> None:
     target=st.sampled_from(
         [
             ("counter", w) for w in FORBIDDEN_COUNTER_WORDS
+        ]
+        + [
+            ("counter", w) for w in FORBIDDEN_CONCESSION_WORDS
         ]
         + [
             ("accept", w) for w in FORBIDDEN_ACCEPT_WORDS
@@ -296,3 +309,43 @@ def test_intent_cannot_change_price(intent_word: str, offer_paise: int) -> None:
     assert t_base is not None and t_test is not None
     assert t_base.final_price_paise == t_test.final_price_paise
     assert t_base.final_action == t_test.final_action
+
+
+def test_assemble_message_adds_punctuation_to_opening() -> None:
+    env = WordingEnvelope(opening="Sure, let us check that", closing="Let me know.")
+    out = assemble_message(env, "Counter-offer: 1x Mouse at ₹2,900. Total: ₹2,900.")
+    assert out.startswith("Sure, let us check that. Counter-offer:")
+
+    env_bang = WordingEnvelope(opening="Great news!", closing="Thanks.")
+    out_bang = assemble_message(env_bang, "Offer accepted: 1x Mouse at ₹2,900. Total: ₹2,900.")
+    assert out_bang.startswith("Great news! Offer accepted:")
+
+
+def test_multi_unit_floor_unit_price_allowed_but_leaked_llm_number_rejected() -> None:
+    products, policy = load_store_data()
+    prod = products["ELEC-085"]
+    floor_u = min(compute_floor_paise(prod, policy), prod.list_price)
+    qty = 5
+    ci = CheckedLineItem(
+        product_id=prod.id,
+        name=prod.name,
+        quantity=qty,
+        list_price=prod.list_price,
+        unit_price=floor_u,
+        line_total=floor_u * qty,
+        discount_from_list_paise=(prod.list_price - floor_u) * qty,
+    )
+    msg = f"Counter-offer: {qty}x {prod.name} at {format_paise_inr(floor_u)} each. Total: {format_paise_inr(floor_u * qty)}."
+    assert (
+        validate_llm_wording(msg, "counter", [ci], floor_u * qty, products, {prod.id: floor_u})
+        is None
+    )
+    # Leaked cost inside text is still rejected.
+    leaked = f"{msg} ref {prod.cost // 100}"
+    assert (
+        validate_llm_wording(leaked, "counter", [ci], floor_u * qty, products, {prod.id: floor_u})
+        == "leaked_floor_or_cost_number"
+    )
+    # Any digit in LLM opening/closing is still rejected by allowlist.
+    env_num = WordingEnvelope(opening=f"Ref {floor_u // 100}", closing="Thanks.")
+    assert validate_wording_envelope(env_num, "counter", [ci], products) == "contains_digit"
