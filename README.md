@@ -104,3 +104,23 @@ Invoke-RestMethod http://127.0.0.1:8000/api/results/summary
 Invoke-RestMethod http://127.0.0.1:8000/api/agent-card
 Invoke-RestMethod http://127.0.0.1:8000/api/metrics
 ```
+
+## Run the Website (Windows PowerShell)
+
+Start the backend API and the Vite + React frontend in two terminals:
+
+1. **Backend**:
+   ```powershell
+   .\.venv\Scripts\uvicorn.exe backend.app.api.main:app --reload
+   ```
+2. **Frontend** (reads `VITE_API_URL`, defaults to `http://127.0.0.1:8000`):
+   ```powershell
+   Set-Location frontend
+   npm install
+   npm run dev
+   ```
+
+Checks:
+- Frontend lint, tests, and build: `npm run lint`, `npm test -- --run`, `npm run build`
+- No-internals endpoint scan: `.\.venv\Scripts\python.exe scripts/check_no_internals.py`
+- Screenshot checklist: `docs/screenshots/README.md`
