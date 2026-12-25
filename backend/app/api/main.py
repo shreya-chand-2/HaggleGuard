@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from backend.app.api.ops import MetricsTracker, RateLimiter, TTLCache
-from backend.app.api.routes import admin, catalog, sessions
+from backend.app.api.routes import admin, catalog, invoices, sessions
 from backend.app.api.settings import APISettings, load_settings
 from backend.app.api.store import SessionStore
 from backend.app.core.negotiation import load_store_data
@@ -28,7 +28,11 @@ def create_app(settings: APISettings | None = None) -> FastAPI:
     app.state.settings = cfg
     app.state.products = products
     app.state.policy = policy
-    app.state.store = SessionStore(cfg.sessions_db_path, ttl_seconds=cfg.session_ttl_seconds)
+    app.state.store = SessionStore(
+        cfg.sessions_db_path,
+        ttl_seconds=cfg.session_ttl_seconds,
+        invoice_ttl_seconds=cfg.invoice_ttl_seconds,
+    )
     app.state.cache = TTLCache(ttl_seconds=cfg.cache_ttl_seconds)
     app.state.limiter = RateLimiter()
     app.state.metrics = MetricsTracker()
@@ -80,6 +84,7 @@ def create_app(settings: APISettings | None = None) -> FastAPI:
 
     app.include_router(catalog.router)
     app.include_router(sessions.router)
+    app.include_router(invoices.router)
     app.include_router(admin.router)
     return app
 

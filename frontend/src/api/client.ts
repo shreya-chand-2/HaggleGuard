@@ -2,6 +2,8 @@ import type {
   AgentCardData,
   AutoRunResponse,
   CreateSessionResponse,
+  InvoiceData,
+  InvoiceVerifyResponse,
   LanguageCode,
   PublicProduct,
   SessionMode,
@@ -41,6 +43,10 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(detail, res.status, res.headers.get('Retry-After'));
   }
   return (await res.json()) as T;
+}
+
+export function fetchHealth(): Promise<{ status: string; service?: string }> {
+  return requestJson<{ status: string; service?: string }>('/api/health');
 }
 
 export function fetchProducts(params?: {
@@ -92,6 +98,24 @@ export function autoRunSession(sessionId: string): Promise<AutoRunResponse> {
   return requestJson<AutoRunResponse>(`/api/sessions/${sessionId}/auto-run`, {
     method: 'POST',
   });
+}
+
+export function createInvoice(
+  sessionId: string,
+  payload: { buyer_name?: string; buyer_note?: string }
+): Promise<InvoiceData> {
+  return requestJson<InvoiceData>(`/api/sessions/${sessionId}/invoice`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchInvoice(invoiceNumber: string): Promise<InvoiceData> {
+  return requestJson<InvoiceData>(`/api/invoices/${encodeURIComponent(invoiceNumber)}`);
+}
+
+export function verifyInvoice(invoiceNumber: string): Promise<InvoiceVerifyResponse> {
+  return requestJson<InvoiceVerifyResponse>(`/api/invoices/${encodeURIComponent(invoiceNumber)}/verify`);
 }
 
 export function formatInrFromPaise(paise: number): string {

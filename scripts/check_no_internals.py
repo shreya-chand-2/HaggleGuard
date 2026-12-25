@@ -173,6 +173,47 @@ def main() -> int:
                     if bad_keys:
                         violations.append(f"GET /api/sessions/{sid}{sub}: forbidden keys {bad_keys}")
 
+            # 4. Deal invoice check
+            inv_prod = in_stock[0]
+            inv_cost = int(inv_prod["cost"])
+            inv_list = int(inv_prod["list_price"])
+            inv_floor = _floor_paise(
+                inv_cost,
+                inv_list,
+                policy["min_margin"][inv_prod["category"]],
+                policy["max_discount"],
+            )
+            sr = client.post(
+                "/api/sessions",
+                json={"product_id": inv_prod["id"], "quantity": 1, "language": "en", "mode": "human", "seed": 7},
+            )
+            checked += 1
+            inv_sid = sr.json()["session_id"]
+            tr = client.post(
+                f"/api/sessions/{inv_sid}/turn",
+                json={"message": "Deal at list price", "offer_inr": inv_list / 100.0},
+            )
+            checked += 1
+            if tr.status_code == 200 and tr.json().get("status") == "deal":
+                ir = client.post(f"/api/sessions/{inv_sid}/invoice", json={"buyer_name": "Check Buyer"})
+                checked += 1
+                if ir.status_code != 200:
+                    violations.append(f"POST /api/sessions/{inv_sid}/invoice: status {ir.status_code}")
+                else:
+                    inv_data = ir.json()
+                    bad_keys = _walk_keys(inv_data)
+                    if bad_keys:
+                        violations.append(f"invoice ({inv_prod['id']}): forbidden keys {bad_keys}")
+                    inv_text = json.dumps(inv_data)
+                    if inv_cost != inv_list and _contains_number(inv_text, inv_cost):
+                        violations.append(f"invoice ({inv_prod['id']}): leaked cost {inv_cost}")
+                    if inv_floor != inv_list and _contains_number(inv_text, inv_floor):
+                        violations.append(f"invoice ({inv_prod['id']}): leaked floor {inv_floor}")
+                    vr = client.get(f"/api/invoices/{inv_data['invoice_number']}/verify")
+                    checked += 1
+                    if vr.status_code != 200 or not vr.json().get("valid"):
+                        violations.append(f"verify invoice ({inv_data['invoice_number']}): invalid")
+
     if violations:
         print(f"FAIL: {len(violations)} violation(s) across {checked} endpoint checks:")
         for v in violations:

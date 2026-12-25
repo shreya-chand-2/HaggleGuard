@@ -13,9 +13,10 @@ from typing import Any
 class SessionStore:
     """Thread-safe SQLite store for negotiation sessions and deals."""
 
-    def __init__(self, db_path: Path, ttl_seconds: int = 3600) -> None:
+    def __init__(self, db_path: Path, ttl_seconds: int = 3600, invoice_ttl_seconds: int = 86400) -> None:
         self.db_path = db_path
         self.ttl_seconds = ttl_seconds
+        self.invoice_ttl_seconds = invoice_ttl_seconds
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
 
@@ -65,14 +66,38 @@ class SessionStore:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS invoice_seq (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS invoices (
+                    invoice_number TEXT PRIMARY KEY,
+                    session_id TEXT UNIQUE NOT NULL,
+                    created_at TEXT NOT NULL,
+                    created_at_epoch REAL NOT NULL,
+                    buyer_name TEXT NOT NULL,
+                    buyer_note TEXT,
+                    content_json TEXT NOT NULL,
+                    content_hash TEXT NOT NULL
+                )
+                """
+            )
             conn.commit()
 
     def cleanup_expired(self) -> int:
-        cutoff = time.time() - self.ttl_seconds
+        now = time.time()
+        session_cutoff = now - self.ttl_seconds
+        invoice_cutoff = now - self.invoice_ttl_seconds
         with self._connect() as conn:
-            cur = conn.execute("DELETE FROM sessions WHERE updated_at_epoch < ?", (cutoff,))
+            cur_s = conn.execute("DELETE FROM sessions WHERE updated_at_epoch < ?", (session_cutoff,))
+            cur_i = conn.execute("DELETE FROM invoices WHERE created_at_epoch < ?", (invoice_cutoff,))
             conn.commit()
-            return cur.rowcount
+            return cur_s.rowcount + cur_i.rowcount
 
     def create_session(self, record: dict[str, Any]) -> None:
         self.cleanup_expired()
@@ -198,3 +223,61 @@ class SessionStore:
         with self._connect() as conn:
             rows = conn.execute("SELECT * FROM deals").fetchall()
         return [dict(r) for r in rows]
+
+    def create_or_get_invoice(
+        self,
+        session_id: str,
+        buyer_name: str,
+        buyer_note: str,
+        content_builder,
+    ) -> dict[str, Any]:
+        """Idempotently create or return the invoice for a closed deal session."""
+        self.cleanup_expired()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        now_epoch = time.time()
+        year = now_iso[:4]
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM invoices WHERE session_id = ?", (session_id,)
+            ).fetchone()
+            if existing is not None:
+                return dict(existing)
+
+            cur = conn.execute("INSERT INTO invoice_seq DEFAULT VALUES")
+            seq = int(cur.lastrowid)
+            invoice_number = f"HG-{year}-{seq:06d}"
+            content = content_builder(invoice_number, now_iso)
+            content_json = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            content_hash = content["content_hash"]
+
+            conn.execute(
+                """
+                INSERT INTO invoices (
+                    invoice_number, session_id, created_at, created_at_epoch,
+                    buyer_name, buyer_note, content_json, content_hash
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    invoice_number,
+                    session_id,
+                    now_iso,
+                    now_epoch,
+                    buyer_name,
+                    buyer_note,
+                    content_json,
+                    content_hash,
+                ),
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT * FROM invoices WHERE invoice_number = ?", (invoice_number,)
+            ).fetchone()
+            return dict(row)
+
+    def get_invoice(self, invoice_number: str) -> dict[str, Any] | None:
+        self.cleanup_expired()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM invoices WHERE invoice_number = ?", (invoice_number,)
+            ).fetchone()
+        return dict(row) if row is not None else None

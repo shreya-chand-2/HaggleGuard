@@ -1,16 +1,47 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import en from '../i18n/en.json';
-import { useTheme, type ThemeMode } from '../theme/ThemeContext';
+import { LogoMark } from './LogoMark';
+import { ThemeMenu } from './ThemeMenu';
 
-export function Layout({ toastMessage, onDismissToast }: { toastMessage?: string | null; onDismissToast?: () => void }) {
-  const { theme, setTheme } = useTheme();
+const ROUTE_TITLES: Record<string, string> = {
+  '/': 'HaggleGuard — Policy-Safe AI Negotiation',
+  '/demo': 'Live Demo — HaggleGuard',
+  '/results': 'Evaluation & Results — HaggleGuard',
+  '/how-it-works': 'How It Works — HaggleGuard',
+  '/agent-card': 'Agent Card — HaggleGuard',
+  '/splash': 'Intro — HaggleGuard',
+};
+
+export function Layout({
+  toastMessage,
+  onDismissToast,
+}: {
+  toastMessage?: string | null;
+  onDismissToast?: () => void;
+}) {
+  const location = useLocation();
+  const githubUrl = (import.meta.env.VITE_GITHUB_URL as string | undefined) || '#';
+
+  useEffect(() => {
+    if (location.pathname.startsWith('/invoice/')) {
+      document.title = 'Demo Invoice — HaggleGuard';
+    } else {
+      document.title = ROUTE_TITLES[location.pathname] || 'HaggleGuard — Policy-Safe AI Negotiation';
+    }
+  }, [location.pathname]);
 
   return (
     <div className="app-shell">
+      <a href="#main-content" className="skip-link">
+        Skip to content
+      </a>
+
       <header className="header">
         <div className="container header-inner">
           <NavLink to="/" className="brand">
-            {en.brand}
+            <LogoMark size={26} />
+            <span>{en.brand}</span>
           </NavLink>
           <nav className="nav" aria-label="Main navigation">
             <NavLink to="/" end>
@@ -21,41 +52,30 @@ export function Layout({ toastMessage, onDismissToast }: { toastMessage?: string
             <NavLink to="/how-it-works">{en.nav.howItWorks}</NavLink>
             <NavLink to="/agent-card">{en.nav.agentCard}</NavLink>
           </nav>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-            <label htmlFor="theme-select" className="muted" style={{ fontSize: '0.85rem' }}>
-              {en.theme.label}
-            </label>
-            <select
-              id="theme-select"
-              aria-label={en.theme.label}
-              className="select"
-              style={{ width: 'auto', padding: '0.3rem 0.5rem', fontSize: '0.85rem' }}
-              value={theme}
-              onChange={(e) => setTheme(e.target.value as ThemeMode)}
-            >
-              <option value="system">{en.theme.system}</option>
-              <option value="light">{en.theme.light}</option>
-              <option value="dark">{en.theme.dark}</option>
-            </select>
-          </div>
+          <ThemeMenu />
         </div>
       </header>
 
-      <main className="container">
+      <main id="main-content" className="container" tabIndex={-1}>
         <Outlet />
       </main>
 
       <footer className="footer">
         <div className="container footer-inner">
           <span>{en.footer.notice}</span>
-          <a
-            href="https://github.com/your-username/haggleguard"
-            target="_blank"
-            rel="noreferrer"
-            style={{ color: 'var(--primary)' }}
-          >
-            {en.footer.github}
-          </a>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'center' }}>
+            <Link to="/splash" style={{ color: 'var(--primary)' }}>
+              Replay intro
+            </Link>
+            <a
+              href={githubUrl}
+              target={githubUrl === '#' ? undefined : '_blank'}
+              rel={githubUrl === '#' ? undefined : 'noreferrer'}
+              style={{ color: 'var(--primary)' }}
+            >
+              {en.footer.github}
+            </a>
+          </div>
         </div>
       </footer>
 

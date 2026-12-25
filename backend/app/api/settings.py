@@ -30,6 +30,8 @@ class APISettings:
     wording_mode: str  # "template" | "llm"
     admin_mode: bool
     parse_text_offers: bool
+    invoice_ttl_seconds: int = 86400
+    invoice_tax_percent: float = 0.0
 
 
 def load_settings() -> APISettings:
@@ -63,4 +65,6 @@ def load_settings() -> APISettings:
         wording_mode=wording_mode,
         admin_mode=_parse_bool(os.getenv("ADMIN_MODE"), False),
         parse_text_offers=_parse_bool(os.getenv("PARSE_TEXT_OFFERS"), False),
+        invoice_ttl_seconds=max(60, int(os.getenv("INVOICE_TTL_SECONDS", "86400"))),
+        invoice_tax_percent=max(0.0, float(os.getenv("INVOICE_TAX_PERCENT", "0"))),
     )

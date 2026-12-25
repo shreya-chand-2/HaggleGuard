@@ -35,3 +35,5 @@ Thumbs.db
 docs/learning/
 
 docs/learning/
+
+*.tsbuildinfo

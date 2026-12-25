@@ -130,3 +130,52 @@ export interface AgentCardData {
   cannot_negotiate: string[];
   will_never_do: string[];
 }
+
+export interface InvoiceItem {
+  product_id: string;
+  product_name: string;
+  quantity: number;
+  original_unit_price_paise: number;
+  negotiated_unit_price_paise: number;
+  discount_per_unit_paise: number;
+  discount_percent: number;
+  line_total_paise: number;
+}
+
+export interface InvoiceData {
+  invoice_number: string;
+  issued_date: string;
+  created_at: string;
+  seller: {
+    name: string;
+    note: string;
+  };
+  buyer: {
+    name: string;
+    note: string;
+  };
+  reference: {
+    session_id_short: string;
+    rounds: number;
+  };
+  items: InvoiceItem[];
+  subtotal_list_paise: number;
+  total_discount_paise: number;
+  total_payable_paise: number;
+  you_saved_paise: number;
+  you_saved_percent: number;
+  tax: {
+    tax_percent: number;
+    tax_amount_paise: number;
+    grand_total_paise: number;
+    label: string;
+  };
+  footer: string;
+  content_hash: string;
+}
+
+export interface InvoiceVerifyResponse {
+  valid: boolean;
+  content_hash: string;
+  recomputed_hash: string;
+}
