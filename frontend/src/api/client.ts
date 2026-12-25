@@ -49,6 +49,10 @@ export function fetchHealth(): Promise<{ status: string; service?: string }> {
   return requestJson<{ status: string; service?: string }>('/api/health');
 }
 
+export function fetchVersion(): Promise<{ version: string; git_commit: string; build_time: string }> {
+  return requestJson<{ version: string; git_commit: string; build_time: string }>('/api/version');
+}
+
 export function fetchProducts(params?: {
   category?: string;
   q?: string;

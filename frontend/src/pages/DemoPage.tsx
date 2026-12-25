@@ -278,7 +278,7 @@ export function DemoPage({ onToast }: { onToast?: (msg: string) => void }) {
       {productsQuery.isError && (
         <ErrorBox error={productsQuery.error} onRetry={() => void productsQuery.refetch()} />
       )}
-      {actionError !== null && <ErrorBox error={actionError} />}
+      {actionError !== null && <ErrorBox error={actionError} showDemoLinkOnExpired />}
 
       <section className="card" aria-label={en.demo.productPicker}>
         <div className="grid-3">

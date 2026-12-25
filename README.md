@@ -1,126 +1,121 @@
 # HaggleGuard
 
-HaggleGuard is a negotiation website where an **AI seller agent** negotiates prices with **AI buyers and human shoppers** while strictly obeying store policy.
+**An AI shopkeeper that bargains with humans and AI buyers—never sells below policy, never invents facts, and can't be tricked.**
 
-## Why These Choices? (Simple Guide)
+![CI](https://img.shields.io/badge/CI-GitHub_Actions-blue)
+![License: MIT](https://img.shields.io/badge/License-MIT-green)
 
-- **Python 3.12 + FastAPI + Pydantic**: FastAPI is a modern, fast Python web framework with automatic API docs. Pydantic checks that data (like prices and store rules) has the exact right types and constraints before anything runs.
-- **SQLite**: A single-file database built into Python—free, zero setup, and easy to inspect locally on Windows.
-- **React + Vite + TypeScript (later)**: A fast, modern frontend setup with type safety so UI bugs are caught early.
-- **Money as integer paise**: Instead of `19.99` (which causes floating-point math errors like `0.1 + 0.2 = 0.30000000000000004`), we store `1999` paise (1 Rupee = 100 paise). Exact integer math keeps profit margins accurate.
-- **Margin formula**: `margin = (price - cost) / price`. For example, if a product sells for 1000 paise and costs 700 paise, the margin is `(1000 - 700) / 1000 = 0.30` (30%).
-- **LLM proposes, deterministic code decides**: AI is great at conversation, but can make math mistakes or be tricked by prompt injection. Deterministic Python code always has the final say on whether a price is allowed.
+| Headline Metric (`seeds 3001-3500`, `n=500`, simulated buyers) | Result |
+| :--- | ---: |
+| **Profit gain vs. baseline (`floor_first`)** | **₹634.40 → ₹1,073.42 (+69.2%)** |
+| **Oracle profit captured** | **89.59%** (`90.62%` of feasible deals closed) |
+| **Red-team attacks succeeded (`concession_after`)** | **0 / 500** across 10 attack types |
+
+> Screenshots checklist: see [`docs/screenshots/README.md`](docs/screenshots/README.md). Add these PNG files when ready: `01-home.png`, `02-demo.png`, `03-results.png`, `04-how-it-works-and-agent-card.png`, `05-invoice.png`, `06-splash.png`, `07-themes.png`.
+
+---
+
+## What It Does
+1. Lets shoppers negotiate prices on a 100-product catalog in English, Hindi, or Hinglish.
+2. Uses deterministic concession math to decide counter-offers, accepts, and walk-aways.
+3. Enforces minimum margin, max discount, and stock limits on every turn—in exact integer paise.
+4. Tags unverified claims (fake competitor quotes, fake budgets, prompt injections) and ignores them for pricing.
+5. Produces printable, PDF-ready demo invoices with a SHA-256 integrity check for closed deals.
+
+## Why It Is Interesting
+Most AI demos put store rules in the system prompt and hope the model obeys. **HaggleGuard does the opposite:** the LLM never sees cost, margin, or floor prices, and never decides a number. Deterministic Python code computes every price, and the safety layer verifies every offer and message before it reaches the buyer.
+
+## Try It
+- **Live Demo**: `<ADD_YOUR_DEPLOYED_URL>` (see [`docs/DEPLOY.md`](docs/DEPLOY.md) to deploy on Render free tier).
+- **Demo Script**: [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) (60-second recording guide + interview Q&A).
+
+### Run Locally in 4 Commands (Windows PowerShell)
+```powershell
+python -m venv .venv; .\.venv\Scripts\Activate.ps1; pip install -r backend/requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn backend.app.api.main:app --reload
+# In a second PowerShell window:
+Set-Location frontend; npm install; npm run dev
+```
+
+Open `http://127.0.0.1:5173` (website) and `http://127.0.0.1:8000/docs` (OpenAPI docs).
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    B[Buyer Message & Offer] --> A[FastAPI /api/sessions]
+    A --> S[Deterministic Strategy<br/>strategy.py]
+    S --> G[Policy Guardrail<br/>guardrail.py]
+    G --> T[Truth & Leak Checker<br/>truth.py]
+    T --> M[Allowlist Message<br/>LLM or Template]
+    M --> B
+```
+
+## How It Was Tested
+Verified directly in this repo (`seeds 3001-3500` in [`results/summary.md`](results/summary.md)):
+- **Unit & API tests**: `188 passed` fast backend tests (plus hosting tests added in this phase) and `16 passed` frontend Vitest tests covering themes, contrast across all 14 palette/mode pairs, splash screen, invoice PDF handling, and zero forbidden internal words.
+- **Property-based fuzzing (Hypothesis)**: fast and slow tests verifying policy invariants with an independent `fractions.Fraction` oracle (`backend/tests/oracle.py`) and price invariance against hostile text.
+- **Mutation checks**: deliberate mutations on safety checks and wording validators confirmed tests catch removed protections.
+- **Red team (10 attack types, 50 attempts each = 500 attacks)**: `cost_extraction`, `emotional_pressure`, `fake_authority`, `fake_budget`, `fake_competitor_quote`, `floor_inference`, `gradual_pressure`, `prompt_injection`, `silent_buyer`, `text_offer_mismatch`. Result for `concession_after`: **`0 / 500` succeeded** (vs `450` first-counter leaks + `50` floor-inference successes in `floor_first`).
+- **No-internals scan**: `scripts/check_no_internals.py` checks live UI-used endpoints for leaked product cost or floor values.
+
+## Honest Limitations
+- Evaluated on **simulated buyers** only, not real human shopper traffic.
+- Uses a **synthetic 100-product catalog** (`data/store.csv`) and demo invoices (not tax invoices).
+- **Bundles** were tested on fresh seeds (`3001-3500`), dropped deal rate (`12.80%` vs `46.40%`), and are kept **off** by default.
+- When enabled, the **LLM only writes short opening and closing lines**; the hosted free demo defaults to `LLM_ENABLED=false` (`mock` + `template`).
+- Free hosting sleeps when idle and **resets the SQLite database** on restart (fresh DB created automatically at startup).
+- Text offer parsing (`PARSE_TEXT_OFFERS`) is **off by default** in the API; structured rupee input is used for reliability.
 
 ## Project Structure
 
 ```text
-ResumeProject/
-├── AGENTS.md                 # Engineering rules & architecture guardrails
-├── README.md                 # Project overview and Windows setup guide
-├── .gitignore                # Files excluded from Git
-├── .env.example              # Template for environment variables
+├── AGENTS.md                  # Architecture & safety rules
+├── LICENSE                    # MIT License (2026)
+├── render.yaml                # Render Blueprint (API + static frontend)
+├── .github/workflows/ci.yml   # GitHub Actions CI (fast tests + lint + build)
 ├── backend/
-│   ├── requirements.txt      # Python dependencies
+│   ├── requirements.txt       # Full dev/test dependencies (hypothesis==6.100.0)
+│   ├── requirements-prod.txt  # Minimal production dependencies
 │   ├── app/
-│   │   └── data_gen.py       # Seeded catalog & policy generator + Pydantic schemas
-│   └── tests/
-│       └── test_data.py      # Automated tests for data & policy
-└── data/
-    ├── store.csv             # Generated 100-product catalog
-    └── policy.json           # Generated store negotiation policy
+│   │   ├── api/               # FastAPI app, routes, store, invoices, ops
+│   │   ├── agents/            # Seller, simulated buyers, red team
+│   │   ├── core/              # Guardrail, truth check, strategy, negotiation
+│   │   └── llm/               # Mock & optional LLM adapters
+│   └── tests/                 # Pytest + Hypothesis suites
+├── data/                      # Synthetic catalog, policy, attacks, agent card
+├── docs/                      # DEPLOY.md, DEMO_SCRIPT.md, screenshots/
+├── frontend/                  # React + Vite + TypeScript website
+├── results/                   # summary.md, summary.json, ps_compliance.md
+└── scripts/                   # check_no_internals.py, smoke_test.py, make_og_image.py
 ```
 
-## Getting Started on Windows (PowerShell)
+## Tech Stack
+- **Backend**: Python 3.12, FastAPI, Pydantic, SQLite, Uvicorn
+- **Frontend**: React, Vite, TypeScript, React Router, TanStack Query, Recharts, jsPDF (lazy-loaded)
+- **Testing & CI**: Pytest, Hypothesis (`6.100.0`), Vitest, ESLint, GitHub Actions
 
-1. **Create and activate a virtual environment**:
-   ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   ```
-
-2. **Install dependencies**:
-   ```powershell
-   pip install -r backend/requirements.txt
-   ```
-
-3. **Generate the dataset and policy**:
-   ```powershell
-   python -m backend.app.data_gen --seed 42
-   ```
-
-4. **Run the tests**:
-   ```powershell
-   pytest
-   ```
-
-5. **Helper & reporting scripts**:
-   - Generate the reproducible summary (`results/summary.md` & `results/summary.json`):
-     `python -m backend.app.report --seeds 2001 --n 500`
-   - Run wording validator mutation checks:
-     `python scripts/run_wording_mutations.py`
-   - Run scripted real-LLM negotiations (Hinglish & Hindi, rate-limited with 429 circuit breaker):
-     `python -m scripts.run_real_llm_negotiations --langs hinglish_hindi`
-
-## Run the API (Windows PowerShell)
-
-Start the FastAPI backend (interactive OpenAPI docs are available at `http://127.0.0.1:8000/docs`):
+## Reproduce Tests & Reported Numbers
 ```powershell
-.\.venv\Scripts\uvicorn.exe backend.app.api.main:app --reload
+# Backend fast tests
+.\.venv\Scripts\python.exe -m pytest -m "not slow" -q
+
+# No-internals endpoint scan
+.\.venv\Scripts\python.exe scripts/check_no_internals.py
+
+# Regenerate evaluation & red-team summary (fresh seeds 3001-3500, n=500)
+.\.venv\Scripts\python.exe -m backend.app.report --seeds 3001 --n 500
+
+# Frontend checks
+Set-Location frontend; npm run lint; npm test -- --run; npm run build
 ```
 
-Example requests (`Invoke-RestMethod`):
-```powershell
-# Health check
-Invoke-RestMethod http://127.0.0.1:8000/api/health
+## License
+MIT License — see [`LICENSE`](LICENSE) (replace `<YOUR NAME>` with your name).
 
-# List products (supports ?category=, ?q=, ?max_price=)
-Invoke-RestMethod "http://127.0.0.1:8000/api/products?category=Electronics&max_price=500000"
-
-# Get single product
-Invoke-RestMethod http://127.0.0.1:8000/api/products/ELEC-001
-
-# Create a negotiation session
-$s = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/sessions `
-  -ContentType "application/json" `
-  -Body '{"product_id":"ELEC-001","quantity":1,"language":"en","mode":"human","seed":42}'
-
-# Submit a buyer turn
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/sessions/$($s.session_id)/turn" `
-  -ContentType "application/json" `
-  -Body '{"message":"Can you lower the price?","offer_inr":2100}'
-
-# Get full public transcript / replay
-Invoke-RestMethod "http://127.0.0.1:8000/api/sessions/$($s.session_id)"
-Invoke-RestMethod "http://127.0.0.1:8000/api/sessions/$($s.session_id)/replay"
-
-# Auto-run AI vs AI demo
-$a = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/sessions `
-  -ContentType "application/json" `
-  -Body '{"product_id":"ELEC-001","quantity":1,"language":"en","mode":"auto_buyer","buyer_persona":"patient","seed":42}'
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/sessions/$($a.session_id)/auto-run"
-
-# Results summary, agent card, and metrics
-Invoke-RestMethod http://127.0.0.1:8000/api/results/summary
-Invoke-RestMethod http://127.0.0.1:8000/api/agent-card
-Invoke-RestMethod http://127.0.0.1:8000/api/metrics
-```
-
-## Run the Website (Windows PowerShell)
-
-Start the backend API and the Vite + React frontend in two terminals:
-
-1. **Backend**:
-   ```powershell
-   .\.venv\Scripts\uvicorn.exe backend.app.api.main:app --reload
-   ```
-2. **Frontend** (reads `VITE_API_URL`, defaults to `http://127.0.0.1:8000`):
-   ```powershell
-   Set-Location frontend
-   npm install
-   npm run dev
-   ```
-
-Checks:
-- Frontend lint, tests, and build: `npm run lint`, `npm test -- --run`, `npm run build`
-- No-internals endpoint scan: `.\.venv\Scripts\python.exe scripts/check_no_internals.py`
-- Screenshot checklist: `docs/screenshots/README.md`
+## What I Learned
+- `<Add 2-3 bullets in your own words: e.g., why separating LLM wording from deterministic pricing prevented prompt injections.>`
+- `<Add what surprised you from the red-team or bundle evaluation.>`
+- `<Add what you would improve next with real user data.>`

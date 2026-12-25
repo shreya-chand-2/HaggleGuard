@@ -43,6 +43,16 @@ def health() -> HealthResponse:
     return HealthResponse(status="ok", service="haggleguard-api")
 
 
+@router.get("/version")
+def get_version(request: Request) -> dict:
+    s = request.app.state.settings
+    return {
+        "version": s.app_version,
+        "git_commit": s.git_commit,
+        "build_time": s.build_time,
+    }
+
+
 @router.get("/products", response_model=list[PublicProduct])
 def list_products(
     request: Request,

@@ -222,7 +222,7 @@ export function InvoicePage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-      {isError && <ErrorBox error={error} onRetry={() => void refetch()} />}
+      {isError && <ErrorBox error={error} onRetry={() => void refetch()} showDemoLinkOnExpired />}
       {isLoading && (
         <div className="card">
           <div className="skeleton" style={{ height: '14rem' }} />

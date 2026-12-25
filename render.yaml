@@ -1,0 +1,46 @@
+# Render Blueprint for HaggleGuard (backend web service + frontend static site).
+# Checked against Render Blueprint spec (https://render.com/docs/blueprint-spec)
+# and Static Sites redirects/rewrites (https://render.com/docs/redirects-rewrites).
+
+services:
+  - type: web
+    name: haggleguard-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r backend/requirements-prod.txt
+    startCommand: python -m uvicorn backend.app.api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: LLM_PROVIDER
+        value: mock
+      - key: WORDING_MODE
+        value: template
+      - key: LLM_ENABLED
+        value: "false"
+      - key: ADMIN_MODE
+        value: "false"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: SESSIONS_DB_PATH
+        value: /tmp/haggleguard_sessions.db
+      - key: CORS_ORIGINS
+        sync: false
+
+  - type: web
+    name: haggleguard-web
+    runtime: static
+    buildCommand: cd frontend && npm ci && npm run build
+    staticPublishPath: frontend/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        sync: false
+      - key: VITE_GITHUB_URL
+        sync: false
+      - key: VITE_SITE_URL
+        sync: false

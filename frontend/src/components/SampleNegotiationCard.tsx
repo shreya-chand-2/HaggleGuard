@@ -84,7 +84,7 @@ export function SampleNegotiationCard() {
         }}
       >
         <div>
-          <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Sample Negotiation (Offline Preview)</h2>
+          <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Sample negotiation (scripted illustration)</h2>
           <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
             Scripted 5-round example showing how deterministic concessions protect store policy.
           </p>

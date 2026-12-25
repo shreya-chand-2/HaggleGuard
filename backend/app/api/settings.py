@@ -32,6 +32,10 @@ class APISettings:
     parse_text_offers: bool
     invoice_ttl_seconds: int = 86400
     invoice_tax_percent: float = 0.0
+    trust_proxy: bool = False
+    app_version: str = "1.0.0"
+    git_commit: str = "dev"
+    build_time: str = "unknown"
 
 
 def load_settings() -> APISettings:
@@ -45,11 +49,14 @@ def load_settings() -> APISettings:
     if wording_mode not in {"template", "llm"}:
         wording_mode = "template"
 
-    llm_enabled = _parse_bool(os.getenv("LLM_ENABLED"), True)
+    llm_enabled = _parse_bool(os.getenv("LLM_ENABLED"), False)
     llm_provider = os.getenv("LLM_PROVIDER", "mock").strip().lower()
     if not llm_enabled:
         llm_provider = "mock"
         wording_mode = "template"
+
+    raw_commit = (os.getenv("GIT_COMMIT") or os.getenv("RENDER_GIT_COMMIT") or "dev").strip()
+    short_commit = raw_commit[:7] if raw_commit and raw_commit != "dev" else "dev"
 
     return APISettings(
         data_dir=Path(os.getenv("DATA_DIR", "data")),
@@ -67,4 +74,8 @@ def load_settings() -> APISettings:
         parse_text_offers=_parse_bool(os.getenv("PARSE_TEXT_OFFERS"), False),
         invoice_ttl_seconds=max(60, int(os.getenv("INVOICE_TTL_SECONDS", "86400"))),
         invoice_tax_percent=max(0.0, float(os.getenv("INVOICE_TAX_PERCENT", "0"))),
+        trust_proxy=_parse_bool(os.getenv("TRUST_PROXY"), False),
+        app_version=os.getenv("APP_VERSION", "1.0.0").strip() or "1.0.0",
+        git_commit=short_commit,
+        build_time=os.getenv("BUILD_TIME", "unknown").strip() or "unknown",
     )

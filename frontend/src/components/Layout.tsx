@@ -1,5 +1,7 @@
+import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { fetchVersion } from '../api/client';
 import en from '../i18n/en.json';
 import { LogoMark } from './LogoMark';
 import { ThemeMenu } from './ThemeMenu';
@@ -22,6 +24,12 @@ export function Layout({
 }) {
   const location = useLocation();
   const githubUrl = (import.meta.env.VITE_GITHUB_URL as string | undefined) || '#';
+  const versionQuery = useQuery({
+    queryKey: ['api-version'],
+    queryFn: fetchVersion,
+    staleTime: 10 * 60 * 1000,
+    retry: 0,
+  });
 
   useEffect(() => {
     if (location.pathname.startsWith('/invoice/')) {
@@ -62,7 +70,10 @@ export function Layout({
 
       <footer className="footer">
         <div className="container footer-inner">
-          <span>{en.footer.notice}</span>
+          <span>
+            {en.footer.notice}
+            {versionQuery.data ? ` · v${versionQuery.data.version} (${versionQuery.data.git_commit})` : ''}
+          </span>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'center' }}>
             <Link to="/splash" style={{ color: 'var(--primary)' }}>
               Replay intro

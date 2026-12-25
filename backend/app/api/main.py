@@ -6,6 +6,7 @@ Run locally:
 
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 
@@ -37,6 +38,17 @@ def create_app(settings: APISettings | None = None) -> FastAPI:
     app.state.limiter = RateLimiter()
     app.state.metrics = MetricsTracker()
 
+    logger = logging.getLogger("haggleguard.api")
+    logger.info(
+        "HaggleGuard startup: provider=%s wording_mode=%s llm_enabled=%s admin_mode=%s trust_proxy=%s cors_origins=%d",
+        cfg.llm_provider,
+        cfg.wording_mode,
+        cfg.llm_enabled,
+        cfg.admin_mode,
+        cfg.trust_proxy,
+        len(cfg.cors_origins),
+    )
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(cfg.cors_origins),
@@ -48,7 +60,12 @@ def create_app(settings: APISettings | None = None) -> FastAPI:
     @app.middleware("http")
     async def rate_limit_and_metrics(request: Request, call_next):
         start = time.perf_counter()
-        client_ip = request.client.host if request.client else "unknown"
+        if cfg.trust_proxy:
+            xff = request.headers.get("x-forwarded-for", "")
+            first_ip = xff.split(",")[0].strip() if xff else ""
+            client_ip = first_ip or (request.client.host if request.client else "unknown")
+        else:
+            client_ip = request.client.host if request.client else "unknown"
         path = request.url.path
 
         if path.startswith("/api/") and not path.startswith("/api/health"):
