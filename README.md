@@ -41,6 +41,23 @@ Open `http://127.0.0.1:5173` (website) and `http://127.0.0.1:8000/docs` (OpenAPI
 
 ---
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/01-home.png" alt="Home" width="49%">
+  <img src="docs/screenshots/02-demo.png" alt="Live negotiation demo" width="49%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/03-results.png" alt="Results and red-team table" width="49%">
+  <img src="docs/screenshots/06-invoice.png" alt="Invoice with verify" width="49%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/04-how-it-works.png" alt="How it works" width="49%">
+  <img src="docs/screenshots/08-themes.png" alt="Theme palettes" width="49%">
+</p>
+
+More screenshots (agent card, splash screen) are in [docs/screenshots](docs/screenshots/).
+
 ## Architecture
 
 ```mermaid
