@@ -27,6 +27,7 @@ Most AI demos put store rules in the system prompt and hope the model obeys. **H
 ## Try It
 - **Live Demo**: [https://haggleguard.onrender.com](https://haggleguard.onrender.com) (the first load can take up to a minute because the free API server sleeps after 15 minutes of inactivity; see [docs/DEPLOY.md](docs/DEPLOY.md) to deploy your own copy).
 - **Hosted demo mode**: the public demo runs in deterministic template mode (no LLM calls). The LLM wording layer was tested with Groq during development; prices and decisions always come from code.
+- **Demo video (60 s)**: [https://youtu.be/whw1Qza4pU4](https://youtu.be/whw1Qza4pU4)
 - **Demo Script**: [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) (60-second recording guide + interview Q&A).
 
 ### Run Locally in 4 Commands (Windows PowerShell)
